@@ -23,11 +23,11 @@
 
 - **Universal Scope:** This standard SHALL apply unconditionally to EVERY file, class, trait, helper, entity, view, pager, command, filter, migration, seeder, config, cell, decorator, and test. Zero exceptions.
 - **Project-Agnostic:** Specifications and reference examples MUST use generic placeholders (`DomainController`, `DomainService`, `DomainEntity`, `DomainModel`, `domain_id`, `[ModuleName]`).
-- **Deterministic Language (RFC 2119):** Use ONLY `MUST`, `MUST NOT`, `REQUIRED`, `SHALL`, `SHALL NOT`, and `FORBIDDEN`. Permissive or ambiguous words (_may_, _should_, _generally_, _recommended_, _best practice_, _optional_, _permitted_, _approved_, _mandatory_) are **FORBIDDEN**.
+- **Deterministic Language (RFC 2119):** Use ONLY `MUST`, `MUST NOT`, `REQUIRED`, `SHALL`, `SHALL NOT`, and `FORBIDDEN` for normative requirements. Every other modal or advisory formulation is non-normative and **FORBIDDEN**.
 - **Zero Fallbacks & Zero Suppression:** Unvalidated defaults, null-coalescing chains (`??`) masking missing keys or dependencies, `env('KEY', 'default')`, `old('field', '')`, blind casts (`(int)`, `(string)`, `(float)`, `(bool)`, `(array)`) on `mixed` or `array|string|null`, `Referer`-dependent `redirect()->back()`, unchecked `service()` / `model()` / `session()` / `$this->validator` / `$file->move()` / `$db->transCommit()`, silent exception swallows, PHP's `@` error-suppression operator, and JS `|| ''` fallbacks or silent no-ops are **FORBIDDEN**. Operations MUST succeed deterministically or fail explicitly.
 - **Pre-Task Alignment:** Agents and engineers MUST load and align with this standard before any design, refactor, or implementation.
 - **Runtime Verification & Log Audit:** Engineers MUST execute active self-verification across all routes (automated tests, CLI, `curl`, local HTTP) and inspect `writable/logs/*.log` for zero warnings or errors before declaring completion.
-- **Static Analysis & Style Gate:** CI and pre-commit hooks MUST enforce **PHPStan Level 8** (with `phpstan-strict-rules` and checked-exception rules, failing on untyped boundaries, dynamic properties, blind casts, and unhandled checked exceptions), **PHPCS (`PSR-12`)** across all pure PHP directories (`app/`, `tests/`), a dedicated View template lint check for mixed PHP/HTML files (`Views/`, `Pagers/`), and an automated pattern check rejecting forbidden fallback constructs and non-RFC keywords.
+- **Static Analysis & Style Gate:** CI and pre-commit hooks MUST enforce **PHPStan Level 8** with `phpstan-strict-rules` and complete `@throws` contracts on authored PHP source, **PHPCS (`PSR-12`)** on authored pure PHP files (including module code, custom config, helpers, filters, and tests, excluding unchanged CI4 starter files), a dedicated syntax/template-pattern check for mixed PHP/HTML files (`Views/`, `Pagers/`), and an automated pattern check rejecting forbidden fallback constructs and non-RFC keywords.
 
 ---
 
@@ -45,8 +45,9 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 
 - **Scaffold:** Create the exact module layout manually or via project scaffolding (`php spark make:module` does not exist in core CodeIgniter 4).
 - **Namespace (`app/Config/Autoload.php`):** Register `'App\Modules\[ModuleName]' => APPPATH . 'Modules/[ModuleName]'` in `$psr4` (enables `php spark migrate --all` and `Config\Modules` discovery).
-- **Services (`Config/Services.php`):** Extend `CodeIgniter\Config\BaseService`. Define a typed static factory method accepting nullable injected dependencies and `bool $getShared = true` (e.g., `domainService(?DomainModel $domainModel = null, bool $getShared = true): DomainService`). When `$getShared` is `true`, resolve via `static::getSharedInstance('domainService', $domainModel)` and assert `instanceof DomainService` (throwing `RuntimeException` on mismatch). When `$getShared` is `false`, resolve default dependencies via `model(DomainModel::class)` + `instanceof` assertion (throwing `RuntimeException` on failure) and instantiate the service. Cross-module shared services MUST reside in `app/Config/Services.php`. Consumers MUST resolve services via `service('domainService')` paired with an `instanceof` guard (or `Services::domainService()`).
+- **Services (`Config/Services.php`):** Extend `CodeIgniter\Config\BaseService`. Define a typed static factory method accepting nullable injected dependencies and `bool $getShared = true` (e.g., `domainService(?DomainModel $domainModel = null, bool $getShared = true): DomainService`). When `$getShared` is `true`, resolve via `static::getSharedInstance('domainService', $domainModel)` and assert `instanceof DomainService` (throwing `RuntimeException` on mismatch). When `$getShared` is `false`, resolve a known model class with `model(DomainModel::class)` and instantiate the service; CI4's class-string model helper already resolves the declared concrete type, so a redundant `instanceof` check is forbidden. Cross-module shared services MUST reside in `app/Config/Services.php`. Consumers MUST resolve services via `service('domainService')` paired with an `instanceof` guard (or `Services::domainService()`).
 - **Routes (`Config/Routes.php`):** Wrap inside `$routes->group('domain', ['namespace' => 'App\Modules\[ModuleName]\Controllers'], static function (RouteCollection $routes): void { ... });`.
+- **Filters:** Every alias used by a route MUST be registered in `app/Config/Filters.php`. This blueprint uses both `auth` and `throttle`; it MUST provide an `AuthFilter` implementation and register both aliases, in addition to globally registering `csrf`.
 - **Helpers:** Global helper autoloading in `app/Config/Autoload.php` is **FORBIDDEN**. Declare per-controller (or in `BaseController::$helpers` for core shared helpers) using CI4 `FileLocator` syntax: `protected $helpers = ['strict_view', 'form'];` (plus `'App\Modules\[ModuleName]\domain'` when the module provides a `Helpers/domain_helper.php`; specifying `Helpers\` inside the helper name is **FORBIDDEN**).
 
 ---
@@ -86,7 +87,7 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 ### 3.5 Views (`Views/`)
 
 - **MUST** open with `<?php` and `declare(strict_types=1);` followed by a top-level multiline `@var` PHPDoc block typing `\CodeIgniter\View\View $this` and every variable supplied to the template.
-- **Layout & Structure:** Module page views MUST immediately follow the PHP header with `<?= $this->extend('layouts/default') ?>` and wrap markup in `section('content')`, `section('styles')`, `section('scripts')`, and `section('nav_items')`. Reusable partials (`app/Views/partials/*`) and pager templates (`app/Views/Pagers/*`) omit `$this->extend(...)`.
+- **Layout & Structure:** Module page views MUST immediately follow the PHP header with `<?= $this->extend('layouts/default') ?>` and place page content in `section('content')` and navigation in `section('nav_items')`. Views MUST define `styles` or `scripts` sections when they contribute page-specific assets. Reusable partials (`app/Views/partials/*`) and pager templates (`app/Views/Pagers/*`) omit `$this->extend(...)`.
 - **Complexity & Escaping:** Maximum conditional (`if`/`elseif`/`else`) nesting depth is `1` (exclusive of outer `foreach` data iteration); maximum consecutive raw PHP block is `5` lines; all dynamic scalar output MUST be escaped via `esc($v, 'html'|'attr'|'js')` and validated via `strict_view_helper` functions (blind casts and `old('field', '')` fallbacks are **FORBIDDEN**).
 - **FORBIDDEN:** DB calls, Service/Model instantiation, and raw unvalidated access to `session()`, `old()`, or `lang()`.
 
@@ -110,7 +111,7 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 - **4.10 Migrations & Seeders:**
   - Schema changes MUST occur strictly via Migrations (manual DDL **FORBIDDEN**). Active local development defects MUST revise the initial creation migration + `php spark migrate:refresh --all`; deployed production MUST use non-breaking forward migrations.
   - Local development schema unification merges alters into the base `createTable()` and purges redundant staged alters; deployed production base migrations MUST NOT be mutated.
-  - Migrations are DDL-only (DML `INSERT`/`UPDATE`/`DELETE` **FORBIDDEN**). `down()` MUST revert `up()` in reverse-dependency order wrapped in `$this->db->disableForeignKeyChecks()` followed by `try { ... } finally { $this->db->enableForeignKeyChecks(); }`.
+  - Migrations are DDL-only (DML `INSERT`/`UPDATE`/`DELETE` **FORBIDDEN**). `down()` MUST revert `up()` in reverse dependency order; child tables MUST be dropped before parent tables. Migration code MUST NOT call `disableForeignKeyChecks()` or `enableForeignKeyChecks()` through `Migration::$db`, whose declared `ConnectionInterface` does not expose those methods.
   - Seeders (`php spark db:seed MainSeeder`) MUST be declarative and idempotent with all FKs populated (`for`/`while`/`%`/`rand()` **FORBIDDEN**).
   - Provisioning sequence: `php spark migrate --all` -> (if local dev conflict) `php spark migrate:refresh --all` -> `php spark db:seed MainSeeder` -> `php spark migrate:status`.
 
@@ -127,7 +128,7 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 
 ## Part 6: Request, Response & Protocol
 
-- **6.1 Routing:** `public bool $autoRoute = false;` MUST be set in `app/Config/Routing.php`. Route closures are **FORBIDDEN**. Every route MUST be named (`'as' => ...`) and resolved via `url_to()` (hardcoded URIs **FORBIDDEN**).
+- **6.1 Routing:** `public bool $autoRoute = false;` MUST be set in `app/Config/Routing.php`. Closure route targets are **FORBIDDEN**; closure callbacks used only to group declarations are REQUIRED by the shown CI4 route-group API. Every route MUST be named (`'as' => ...`) and resolved via `url_to()` (hardcoded URIs **FORBIDDEN**).
 - **6.2 PRG (`POST`/`PUT`/`PATCH`/`DELETE`):** Controllers MUST NOT return `view()` from mutating requests. Validate -> assert `$this->validator !== null` -> `$this->validator->getValidated()` -> Entity -> Service -> flash -> `redirect()->to(url_to(...))`. On validation error or `\Throwable`, log `'error'` (for exceptions) and `redirect()->to(url_to(...))` to an explicit named route (`redirect()->back()` is **FORBIDDEN**). Controllers MUST NOT leak `$e->getMessage()`.
 - **6.3 AJAX Envelope:** `['status' => 'success'|'error'|'validation_error', 'message' => string, 'result' => mixed, 'errors' => array<string, string>, 'csrf_token' => csrf_hash()]` paired with deterministic HTTP status codes (`200`/`201` on `success`, `400`/`422` on `validation_error`, `401`/`403`/`404`/`429`/`500` on `error`).
 - **6.4 SSE:** Set `Content-Type: text/event-stream`, `Cache-Control: no-cache`, and `X-Accel-Buffering: no`; call `session_write_close()` before the stream loop; emit `csrf_hash()` in the initial packet; flush each packet with `if (ob_get_level() > 0) { ob_flush(); } flush();`; terminate cleanly when `connection_aborted() !== 0`.
@@ -136,7 +137,7 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 
 ## Part 7: Security Protocols
 
-- **7.1 CSRF:** Globally enabled in `app/Config/Security.php` AND registered in `app/Config/Filters.php` (`$globals['before'] = ['csrf']`). Forms MUST use `form_open()` or `form_open_multipart()` (duplicate `csrf_field()` **FORBIDDEN**). All JSON responses MUST include `csrf_token`. Layout `<meta name="csrf-token">` and `<meta name="csrf-header">` tags are **REQUIRED**; client JavaScript MUST throw an `Error` if the CSRF `<meta>` element or token string is missing or invalid.
+- **7.1 CSRF:** Protection MUST be enabled and registered globally in `app/Config/Filters.php` (`$globals['before']` includes `csrf`). `app/Config/Security.php` MUST set `$redirect = false` so invalid tokens fail with an explicit error instead of CI4's production Referer-based redirect. Forms MUST use `form_open()` or `form_open_multipart()` (duplicate `csrf_field()` **FORBIDDEN**). All JSON responses MUST include `csrf_token`. Layout `<meta name="csrf-token">` and `<meta name="csrf-header">` tags are **REQUIRED**; client JavaScript MUST throw an `Error` if the CSRF `<meta>` element or token string is missing or invalid.
 - **7.2 Validation:** Validate all input strictly; assert `$this->validator !== null`; retrieve exclusively via `$this->validator->getValidated()`.
 - **7.3 Secrets:** Store secrets ONLY in `.env` (`.gitignore`d); read ONLY via `strict_env('KEY')` asserting `is_string($val) && $val !== ''` and throwing `RuntimeException` when unset (`env('KEY', 'default')` and hardcoded secrets are **FORBIDDEN**). `service('settings')` MUST NOT be used unless `codeigniter4/settings` is installed and its return value is verified via `instanceof`.
 - **7.4 Throttling:** Apply `App\Filters\ThrottleFilter` (`throttle` alias in `app/Config/Filters.php`), e.g., `'filter' => 'throttle:5,60'`, to auth, payment, and heavy endpoints. Filter arguments MUST be validated as positive digit strings (`ctype_digit` and `> 0`, throwing `InvalidArgumentException`). Throttled requests MUST deterministically return HTTP `429 Too Many Requests` (`ResponseInterface`) with a `Retry-After` header (JSON envelope for AJAX/`Accept: application/json`, explicit `429` error body for browser requests; `redirect()->back()` is **FORBIDDEN**).
@@ -147,9 +148,9 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 ## Part 8: Native File Handling, Storage & Streaming
 
 - **Prohibited:** `$_FILES`, `header()`, `file_get_contents()`, `readfile()`.
-- **8.1 Isolation & Ephemeral Staging:** `WRITEPATH` (`writable/tmp/`) is reserved strictly for ephemeral upload/download staging; `FCPATH` (`public/`) is reserved strictly for public static assets. Persistent local storage of uploaded user documents and binary/resource handles in session are **FORBIDDEN**. On upload, Services MUST offload staged files to cloud object storage, persist the `cloud_locator`, validated `mime_type`, and `extension` inside the record's DB `metadata` within a transaction, and destroy the staged file via explicit `unlink($stagedPath)` (`@unlink()` **FORBIDDEN**; failure MUST throw `RuntimeException` and log `'critical'`). On download, Services MUST verify authorization, fetch the remote object into an ephemeral `WRITEPATH . 'tmp/downloads/'` file, and register a worker-safe `Events::on('post_system', ...)` cleanup listener (removing the listener after execution so it runs once per request) that executes `unlink($tempPath)` and logs `'critical'` if deletion fails. Create staging directories via `mkdir($dir, 0755, true)` with explicit error checks.
+- **8.1 Private Storage:** `WRITEPATH . 'uploads/[ModuleName]/'` MUST hold durable user documents and MUST remain outside `FCPATH`; `WRITEPATH . 'tmp/'` MUST hold only request-scoped temporary files. Persistent binary data in session and user documents under `public/` are **FORBIDDEN**. Storage MUST use only native CI4/PHP local file handling; cloud services, external object stores, and storage adapters are **FORBIDDEN**. Services MUST move validated uploads with CI4's `UploadedFile::move()` into a generated, MIME-derived filename under the private directory and persist only the relative storage path, validated MIME type, and canonical extension in the record's DB `metadata` within a transaction. If persistence fails after the move, Services MUST roll back the transaction and explicitly `unlink()` the stored file; cleanup failure MUST be logged as `'critical'` and thrown as `RuntimeException`. Downloads MUST authorize the actor before resolving the stored relative path and MUST use CI4's `DownloadResponse` to stream the existing private file. Durable downloads MUST NOT be deleted after sending. Stored paths MUST be constrained to the module's private storage root; paths from request input MUST NOT be used.
 - **8.2–8.4 Uploads:** Narrow `$this->request instanceof IncomingRequest` in the Controller; retrieve single uploads via `$this->request->getFile('key')` and multiple uploads via `getFileMultiple('key')`. Validate in Controller (`uploaded`, `max_size`, `mime_in`, `ext_in`; and `is_image`, `max_dims` exclusively on image-only endpoints). In the Service, assert `$file instanceof UploadedFile && $file->isValid() && ! $file->hasMoved()` (throwing `RuntimeException` with `$file->getErrorString()`, cleaning up prior files in multi-file loops), inspect bytes via `$file->getMimeType()` against an explicit allowlist (client extension or headers MUST NOT be trusted), generate `$file->getRandomName()` (`getClientName()` is **FORBIDDEN** for storage paths), and assert `$file->move($dir, $name) === true`.
-- **8.5 Downloads:** Controllers MUST delegate authorization and ephemeral staging to the Service (`DocumentDownload` DTO), then stream via `$this->response->download($dto->tempPath, null, true)` (`CodeIgniter\HTTP\DownloadResponse` handles MIME, `Content-Length`, `Content-Disposition`, `Content-Transfer-Encoding: binary`, chunked streaming, and buffer cleansing; chain `->setFileName($dto->downloadName)` and throw `RuntimeException` if `download()` returns `null`). Download endpoints MUST sit behind `auth` routes and enforce actor ownership/permissions and record status (`401` unauthenticated, `403` unauthorized, `404` missing record/asset) before streaming.
+- **8.5 Downloads:** Controllers MUST delegate authorization and private-path resolution to the Service (`DocumentDownload` DTO), then return CI4's `DownloadResponse` for the durable private file. CI4 `DownloadResponse` sets MIME, `Content-Length`, `Content-Disposition`, and `Content-Transfer-Encoding: binary`, and emits file contents in 1 MiB chunks; it does not use HTTP `Transfer-Encoding: chunked`. Download endpoints MUST sit behind `auth` routes and enforce actor ownership/permissions and record status (`401` unauthenticated, `403` unauthorized, `404` missing record/asset) before streaming. Tests MUST verify the streamed bytes and MUST verify the durable file remains available after the response is sent.
 - **8.6 Upload Views:** MUST use `form_open_multipart(url_to(...))` (raw `<form enctype=...>` **FORBIDDEN**) with Bootstrap 5.3 `.is-invalid`/`.invalid-feedback` bindings.
 
 ---
@@ -246,6 +247,21 @@ $pager->setSurroundCount(2);
 - **Spark Commands:** Extend `CodeIgniter\CLI\BaseCommand` in `app/Commands/` or module `Commands/`, defining `$group`, `$name`, `$description`, `$usage`, `$arguments`, `$options` (untyped per CI4 parent exemption, with `@var` PHPDoc), and `run(array $params): int` catching `\Throwable` and returning `\EXIT_SUCCESS` or `\EXIT_ERROR`.
 - **Prompts & Signals:** Use `CLI::prompt()` / `CLI::promptByKey()` with validation callbacks. Daemons MUST use `CodeIgniter\CLI\SignalTrait`, invoke `$this->registerSignals()`, loop on `while (! $this->shouldTerminate())`, and call `$this->unregisterSignals()` inside `finally` for deterministic `SIGINT`/`SIGTERM` cleanup.
 - **Assets (`Publisher`):** Deploy vendor assets to `public/assets/vendor/` via `CodeIgniter\Publisher\Publisher`. Manual `public/` copy-paste and runtime external CDN links in layouts are **FORBIDDEN**.
+- **Static Analysis Configuration:** `phpstan.neon.dist` MUST set level 8 and include `vendor/phpstan/phpstan-strict-rules/rules.neon`; bootstrap `vendor/autoload.php` and a root `phpstan-bootstrap.php` defining `APPPATH`, `APP_NAMESPACE`, `WRITEPATH`, `EXIT_SUCCESS`, and `EXIT_ERROR` for analysis. Scan CI4 `system/Common.php`, CI4 helper definitions, and authored helpers; analyze all authored pure-PHP files and exclude mixed PHP/HTML views and pager templates from PHPStan. Those templates MUST receive `php -l` and the dedicated template-pattern check instead. Run `phpstan analyse --no-progress`, `phpcs --standard=PSR12` on authored pure-PHP paths, and `phpunit --no-coverage`.
+
+`phpstan-bootstrap.php`:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+define('APPPATH', __DIR__ . '/app/');
+define('APP_NAMESPACE', 'App');
+define('WRITEPATH', __DIR__ . '/writable/');
+define('EXIT_SUCCESS', 0);
+define('EXIT_ERROR', 1);
+```
 
 ---
 
@@ -261,9 +277,9 @@ $pager->setSurroundCount(2);
 ## Part 14: Testing Architecture
 
 - **Suite & Clock:** PHPUnit (`./vendor/bin/phpunit`) is **REQUIRED** for every module, service, model, controller, filter, and command (`php spark test` does not exist in core CI4). Extend `CodeIgniter\Test\CIUnitTestCase`, call `parent::setUp()` / `parent::tearDown()`, freeze time with `Time::setTestNow(...)`, and restore with `Time::setTestNow()`.
-- **Database (`DatabaseTestTrait`):** Declare `protected $migrate = true;` and `protected $namespace = 'App\Modules\[ModuleName]';` (or `null` / `array<int, string>` when core `App` migrations are also required); auto-rollback keeps the test DB clean; assert state via `seeInDatabase()`, `dontSeeInDatabase()`, and `seeNumRecords()`.
+- **Database (`DatabaseTestTrait`):** Declare `protected $migrate = true;` and `protected $namespace = 'App\Modules\[ModuleName]';` (or `null` / `array<int, string>` when core `App` migrations are also required). CI4 refreshes migrations per test by default; tests MUST use an isolated database whose driver supports every migration attribute (the shown MySQL-specific table options require MySQL/MariaDB, not the appstarter's default SQLite test group). Assert state via `seeInDatabase()`, `dontSeeInDatabase()`, and `seeNumRecords($expected, $table, $where)`; the third argument is REQUIRED, including `[]` for no criteria.
 - **Data (`Fabricator`):** Use `CodeIgniter\Test\Fabricator` with test-only faker subclasses under `tests/_support/Fakers/` implementing `fake(Generator &$faker): array`. Production `Models/` MUST NOT import `Faker\Generator` (`--no-dev` safe). Raw SQL `INSERT` statements in tests are **FORBIDDEN**.
-- **HTTP (`FeatureTestTrait`):** Execute `$this->get()`, `$this->post()`, `$this->put()`, and `$this->delete()` using `url_to(...)` (passing `csrf_token() => csrf_hash()` on mutations, and `withSession([...])` for authenticated flows); assert `TestResponse` (`assertStatus()`, `assertOK()`, `assertRedirectTo()`, `assertSessionHas()`, `assertSee()`).
+- **HTTP (`FeatureTestTrait`):** Resolve requests from named routes, but pass a relative URI path to `$this->get()`, `$this->post()`, `$this->put()`, and `$this->delete()`: CI4 `url_to()` returns a full absolute URL, while `FeatureTestTrait` expects a path. Tests MUST normalize the path from `url_to()` and remove the configured `indexPage` prefix; redirects MUST be asserted against the full `url_to()` value. Mutations MUST include `csrf_token() => csrf_hash()`, authenticated flows MUST use `withSession([...])`, and tests MUST assert `TestResponse` (`assertStatus()`, `assertOK()`, `assertRedirectTo()`, `assertSessionHas()`, `assertSee()`).
 - **Mocks:** Inject test doubles via `\Config\Services::injectMock('name', $mock)` and reset deterministically in `tearDown()` via `\Config\Services::reset()`.
 
 ---
@@ -343,7 +359,7 @@ class Services extends BaseService
     /**
      * Resolves the DomainService instance.
      *
-     * @param DomainModel|null $domainModel Optional model dependency for testing or overrides.
+     * @param DomainModel|null $domainModel Injected model dependency for test overrides.
      * @param bool             $getShared   Whether to return the shared container instance.
      *
      * @return DomainService
@@ -364,11 +380,7 @@ class Services extends BaseService
         }
 
         if ($domainModel === null) {
-            $resolved = model(DomainModel::class);
-            if (! $resolved instanceof DomainModel) {
-                throw new RuntimeException('Failed to resolve DomainModel instance.');
-            }
-            $domainModel = $resolved;
+            $domainModel = model(DomainModel::class);
         }
 
         return new DomainService($domainModel);
@@ -434,6 +446,7 @@ use CodeIgniter\Filters\FilterInterface;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
+use CodeIgniter\HTTP\SiteURI;
 use CodeIgniter\Throttle\ThrottlerInterface;
 use InvalidArgumentException;
 use RuntimeException;
@@ -453,7 +466,7 @@ class ThrottleFilter implements FilterInterface
      * @param RequestInterface        $request   Current incoming HTTP request.
      * @param array<int, string>|null $arguments Filter arguments [limit, seconds].
      *
-     * @return RequestInterface|ResponseInterface|string|null
+     * @return ResponseInterface|null
      *
      * @throws InvalidArgumentException When filter arguments are missing or non-positive integers.
      * @throws RuntimeException         When throttler or response services cannot be resolved.
@@ -461,7 +474,7 @@ class ThrottleFilter implements FilterInterface
     public function before(
         RequestInterface $request,
         $arguments = null
-    ): RequestInterface|ResponseInterface|string|null {
+    ): ?ResponseInterface {
         if (! $request instanceof IncomingRequest) {
             return null;
         }
@@ -483,8 +496,13 @@ class ThrottleFilter implements FilterInterface
             throw new RuntimeException('Throttler service is unavailable.');
         }
 
-        $key = 'throttle_' . hash('sha256', $request->getIPAddress() . '|' . $request->getRoutePath());
-        if ($throttler->check($key, $capacity, $seconds) === false) {
+        $uri = $request->getUri();
+        if (! $uri instanceof SiteURI) {
+            throw new RuntimeException('Request URI is not a SiteURI.');
+        }
+
+        $key = 'throttle_' . hash('sha256', $request->getIPAddress() . '|' . $uri->getRoutePath());
+        if ($throttler->check($key, $capacity, $seconds, 1) === false) {
             $response = service('response');
             if (! $response instanceof ResponseInterface) {
                 throw new RuntimeException('Response service is unavailable.');
@@ -527,6 +545,218 @@ class ThrottleFilter implements FilterInterface
     }
 }
 ```
+
+`app/Filters/AuthFilter.php`:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filters;
+
+use CodeIgniter\Filters\FilterInterface;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use RuntimeException;
+
+/**
+ * Requires a strictly validated authenticated actor in the session.
+ *
+ * @package App\Filters
+ * @author  Senior Developer
+ * @since   1.0.0
+ */
+final class AuthFilter implements FilterInterface
+{
+    /**
+     * Rejects requests without an authenticated actor.
+     *
+     * @param RequestInterface        $request   Current incoming HTTP request.
+     * @param array<int, string>|null $arguments Filter arguments.
+     *
+     * @return ResponseInterface|null
+     *
+     * @throws RuntimeException When the session actor value is malformed.
+     */
+    public function before(
+        RequestInterface $request,
+        $arguments = null
+    ): ?ResponseInterface {
+        $raw = session('user_id');
+        if ($raw === null) {
+            $response = service('response');
+            if (! $response instanceof ResponseInterface) {
+                throw new RuntimeException('Response service is unavailable.');
+            }
+
+            return $response->setStatusCode(401, 'Unauthorized');
+        }
+
+        if (is_int($raw) && $raw > 0) {
+            return null;
+        }
+
+        if (is_string($raw) && ctype_digit($raw) && (int) $raw > 0) {
+            return null;
+        }
+
+        throw new RuntimeException('Malformed session user_id value.');
+    }
+
+    /**
+     * Leaves the generated response unchanged.
+     *
+     * @param RequestInterface  $request   Current incoming HTTP request.
+     * @param ResponseInterface $response  Generated HTTP response.
+     * @param array<int, string>|null $arguments Filter arguments.
+     *
+     * @return ResponseInterface|null
+     */
+    public function after(
+        RequestInterface $request,
+        ResponseInterface $response,
+        $arguments = null
+    ): ?ResponseInterface {
+        return null;
+    }
+}
+```
+
+Inside `Config\Filters`, `app/Config/Filters.php` MUST register the aliases used by the reference routes and globally enable CSRF:
+
+```php
+public array $aliases = [
+    'csrf'     => \CodeIgniter\Filters\CSRF::class,
+    'auth'     => \App\Filters\AuthFilter::class,
+    'throttle' => \App\Filters\ThrottleFilter::class,
+];
+
+public array $globals = [
+    'before' => ['csrf'],
+];
+```
+
+`app/Config/Security.php` MUST set `public bool $redirect = false;` so failed CSRF validation returns an HTTP error rather than redirecting to the Referer. `app/Config/App.php` MUST set `public bool $CSPEnabled = true;`. `app/Config/ContentSecurityPolicy.php` MUST define the site's nonce-based script and style policies:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace Config;
+
+use CodeIgniter\Config\BaseConfig;
+
+/**
+ * Strict same-origin content security policy with per-response nonces.
+ *
+ * @package Config
+ * @author  Senior Developer
+ * @since   1.0.0
+ */
+class ContentSecurityPolicy extends BaseConfig
+{
+    /**
+     * Enforces rather than reports the policy.
+     */
+    public bool $reportOnly = false;
+
+    /**
+     * Allowed resource sources; CI4 adds generated nonces when nonce helpers run.
+     *
+     * @var list<string>|string
+     */
+    public array|string $defaultSrc = ['self'];
+
+    /**
+     * Allowed script sources.
+     *
+     * @var list<string>|string
+     */
+    public array|string $scriptSrc = ['self'];
+
+    /**
+     * Allowed script element sources.
+     *
+     * @var list<string>|string
+     */
+    public array|string $scriptSrcElem = ['self'];
+
+    /**
+     * Disables inline script attributes.
+     *
+     * @var list<string>|string
+     */
+    public array|string $scriptSrcAttr = ['none'];
+
+    /**
+     * Allowed style sources.
+     *
+     * @var list<string>|string
+     */
+    public array|string $styleSrc = ['self'];
+
+    /**
+     * Allowed style element sources.
+     *
+     * @var list<string>|string
+     */
+    public array|string $styleSrcElem = ['self'];
+
+    /**
+     * Disables inline style attributes.
+     *
+     * @var list<string>|string
+     */
+    public array|string $styleSrcAttr = ['none'];
+
+    /**
+     * Restricts other resource types to the same origin.
+     *
+     * @var list<string>|string
+     */
+    public array|string $imageSrc = ['self'];
+
+    /**
+     * Restricts network connections to the same origin.
+     *
+     * @var list<string>|string
+     */
+    public array|string $connectSrc = ['self'];
+
+    /**
+     * Restricts fonts to the same origin.
+     *
+     * @var list<string>|string
+     */
+    public array|string $fontSrc = ['self'];
+
+    /**
+     * Restricts base and form destinations and disallows embedded objects.
+     *
+     * @var list<string>|string
+     */
+    public array|string $baseURI = ['self'];
+
+    /**
+     * @var list<string>|string
+     */
+    public array|string $formAction = ['self'];
+
+    /**
+     * @var list<string>|string
+     */
+    public array|string $frameAncestors = ['none'];
+
+    /**
+     * @var list<string>|string
+     */
+    public array|string $objectSrc = ['none'];
+}
+```
+
+The application MUST verify the generated CSP response header and matching nonce attributes over HTTP.
 
 ### 5. `app/Modules/[ModuleName]/Database/Migrations/`
 
@@ -597,12 +827,7 @@ class CreateDomainsTable extends Migration
      */
     public function down(): void
     {
-        $this->db->disableForeignKeyChecks();
-        try {
-            $this->forge->dropTable('domains', true);
-        } finally {
-            $this->db->enableForeignKeyChecks();
-        }
+        $this->forge->dropTable('domains', true);
     }
 }
 ```
@@ -617,7 +842,7 @@ namespace App\Modules\[ModuleName]\Database\Migrations;
 use CodeIgniter\Database\Migration;
 
 /**
- * Creates the domain_table schema with strict foreign keys and indexes.
+ * Creates the domain_records schema with strict foreign keys and indexes.
  *
  * @package App\Modules\[ModuleName]\Database\Migrations
  * @author  Senior Developer
@@ -685,7 +910,7 @@ class CreateDomainTable extends Migration
         $this->forge->addKey(['domain_id', 'owner_id']);
         $this->forge->addKey('created_at');
         $this->forge->addForeignKey('domain_id', 'domains', 'id', 'CASCADE', 'RESTRICT');
-        $this->forge->createTable('domain_table', true, [
+        $this->forge->createTable('domain_records', true, [
             'ENGINE'        => 'InnoDB',
             'CHARACTER SET' => 'utf8mb4',
             'COLLATE'       => 'utf8mb4_unicode_ci',
@@ -700,12 +925,7 @@ class CreateDomainTable extends Migration
      */
     public function down(): void
     {
-        $this->db->disableForeignKeyChecks();
-        try {
-            $this->forge->dropTable('domain_table', true);
-        } finally {
-            $this->db->enableForeignKeyChecks();
-        }
+        $this->forge->dropTable('domain_records', true);
     }
 }
 ```
@@ -758,9 +978,52 @@ class DomainEntity extends Entity
     /**
      * Timestamp fields mutated to Time instances.
      *
-     * @var array<int, string>
+     * @var list<string>
      */
     protected $dates = ['created_at', 'updated_at', 'deleted_at'];
+}
+```
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\[ModuleName]\Entities;
+
+use CodeIgniter\Entity\Entity;
+use CodeIgniter\I18n\Time;
+
+/**
+ * Persistent parent-domain entity.
+ *
+ * @package App\Modules\[ModuleName]\Entities
+ * @author  Senior Developer
+ * @since   1.0.0
+ *
+ * @property int       $id
+ * @property string    $slug
+ * @property Time|null $created_at
+ * @property Time|null $updated_at
+ */
+class DomainsEntity extends Entity
+{
+    /**
+     * Attribute cast definitions.
+     *
+     * @var array<string, string>
+     */
+    protected $casts = [
+        'id'   => 'integer',
+        'slug' => 'string',
+    ];
+
+    /**
+     * Timestamp fields mutated to Time instances.
+     *
+     * @var list<string>
+     */
+    protected $dates = ['created_at', 'updated_at'];
 }
 ```
 
@@ -772,17 +1035,16 @@ declare(strict_types=1);
 namespace App\Modules\[ModuleName]\Models;
 
 use App\Modules\[ModuleName]\Entities\DomainEntity;
-use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Model;
 
 /**
- * Persistence gateway for domain_table records.
+ * Persistence gateway for domain_records records.
  *
  * @package App\Modules\[ModuleName]\Models
  * @author  Senior Developer
  * @since   1.0.0
  *
- * @property BaseConnection $db
+ * @property-read \CodeIgniter\Database\BaseConnection<mixed, mixed> $db
  */
 class DomainModel extends Model
 {
@@ -791,7 +1053,7 @@ class DomainModel extends Model
      *
      * @var string
      */
-    protected $table = 'domain_table';
+    protected $table = 'domain_records';
 
     /**
      * Primary key column name.
@@ -803,14 +1065,14 @@ class DomainModel extends Model
     /**
      * Entity class hydrated on queries.
      *
-     * @var class-string<DomainEntity>
+     * @var 'array'|'object'|class-string
      */
     protected $returnType = DomainEntity::class;
 
     /**
      * Mass-assignable columns.
      *
-     * @var array<int, string>
+     * @var list<string>
      */
     protected $allowedFields = ['domain_id', 'owner_id', 'value', 'is_active', 'metadata'];
 
@@ -824,7 +1086,7 @@ class DomainModel extends Model
     /**
      * Database datetime format string.
      *
-     * @var string
+     * @var 'date'|'datetime'|'int'
      */
     protected $dateFormat = 'datetime';
 
@@ -865,7 +1127,7 @@ declare(strict_types=1);
 
 namespace App\Modules\[ModuleName]\Models;
 
-use CodeIgniter\Database\BaseConnection;
+use App\Modules\[ModuleName]\Entities\DomainsEntity;
 use CodeIgniter\Model;
 
 /**
@@ -875,7 +1137,7 @@ use CodeIgniter\Model;
  * @author  Senior Developer
  * @since   1.0.0
  *
- * @property BaseConnection $db
+ * @property-read \CodeIgniter\Database\BaseConnection<mixed, mixed> $db
  */
 class DomainsModel extends Model
 {
@@ -894,16 +1156,16 @@ class DomainsModel extends Model
     protected $primaryKey = 'id';
 
     /**
-     * Return type for parent domain rows.
+     * Entity type for parent domain rows.
      *
-     * @var string
+     * @var 'array'|'object'|class-string
      */
-    protected $returnType = 'object';
+    protected $returnType = DomainsEntity::class;
 
     /**
      * Mass-assignable columns.
      *
-     * @var array<int, string>
+     * @var list<string>
      */
     protected $allowedFields = ['slug'];
 
@@ -917,7 +1179,7 @@ class DomainsModel extends Model
     /**
      * Database datetime format string.
      *
-     * @var string
+     * @var 'date'|'datetime'|'int'
      */
     protected $dateFormat = 'datetime';
 
@@ -967,17 +1229,17 @@ namespace App\Modules\[ModuleName]\Libraries;
  * @author  Senior Developer
  * @since   1.0.0
  */
-final readonly class DocumentDownload
+final class DocumentDownload
 {
     /**
      * Constructs the download descriptor.
      *
-     * @param string $tempPath     Absolute path to the ephemeral staging file in WRITEPATH.
+     * @param string $filePath     Absolute path to the authorized private file in WRITEPATH.
      * @param string $downloadName Safe client-facing filename with verified extension.
      */
     public function __construct(
-        public string $tempPath,
-        public string $downloadName
+        public readonly string $filePath,
+        public readonly string $downloadName
     ) {
     }
 }
@@ -993,7 +1255,7 @@ namespace App\Modules\[ModuleName]\Libraries;
 use RuntimeException;
 
 /**
- * Thrown when a requested domain record or cloud object does not exist.
+ * Thrown when a requested domain record or private document does not exist.
  *
  * @package App\Modules\[ModuleName]\Libraries
  * @author  Senior Developer
@@ -1035,8 +1297,8 @@ namespace App\Modules\[ModuleName]\Libraries;
 use App\Modules\[ModuleName]\Entities\DomainEntity;
 use App\Modules\[ModuleName]\Models\DomainModel;
 use CodeIgniter\Database\BaseConnection;
-use CodeIgniter\Events\Events;
 use CodeIgniter\HTTP\Files\UploadedFile;
+use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
@@ -1080,24 +1342,17 @@ class DomainService
     // --- Helper Methods ---
 
     /**
-     * Asserts and returns the active BaseConnection instance.
+     * Returns the active BaseConnection instance.
      *
-     * @return BaseConnection
-     *
-     * @throws RuntimeException When the underlying DB connection is invalid.
+     * @return BaseConnection<mixed, mixed>
      */
     private function requireConnection(): BaseConnection
     {
-        $db = $this->domainModel->db;
-        if (! $db instanceof BaseConnection) {
-            throw new RuntimeException('DomainModel database connection is not a BaseConnection.');
-        }
-
-        return $db;
+        return $this->domainModel->db;
     }
 
     /**
-     * Ensures a staging directory exists with 0755 permissions.
+     * Ensures a private storage directory exists with 0755 permissions.
      *
      * @param string $dir Absolute directory path under WRITEPATH.
      *
@@ -1108,7 +1363,7 @@ class DomainService
     private function ensureDirectory(string $dir): void
     {
         if (! is_dir($dir) && ! mkdir($dir, 0755, true) && ! is_dir($dir)) {
-            throw new RuntimeException('Failed to create staging directory: ' . $dir);
+            throw new RuntimeException('Failed to create private storage directory: ' . $dir);
         }
     }
 
@@ -1164,36 +1419,42 @@ class DomainService
     }
 
     /**
-     * Retrieves active and inactive domain records for listing views.
+     * Retrieves the actor's active and inactive domain records for listing views.
+     *
+     * @param int $actorId Authenticated actor identifier (> 0).
      *
      * @return array<int, DomainEntity>
      */
-    public function getAllRecords(): array
+    public function getAllRecords(int $actorId): array
     {
         /** @var array<int, DomainEntity> $records */
         $records = $this->domainModel
             ->select('id, domain_id, owner_id, value, is_active, created_at')
+            ->where('owner_id', $actorId)
             ->findAll();
 
         return $records;
     }
 
     /**
-     * Validates, stages, offloads to cloud storage, persists metadata, and purges local staging.
+     * Validates and stores a document in private WRITEPATH storage with transactional metadata.
      *
      * @param UploadedFile $file     Uploaded file instance.
      * @param int          $domainId Target domain identifier (> 0).
      * @param int          $actorId  Authenticated actor identifier (> 0).
      *
-     * @return string Cloud storage locator URI.
+     * @return string Relative path within the private WRITEPATH upload directory.
      *
      * @throws DomainNotFoundException      When the target record does not exist.
      * @throws DomainAuthorizationException When the actor does not own the record.
-     * @throws RuntimeException             When file validation, move, transaction, or unlink fails.
+     * @throws RuntimeException             When file validation, private move, transaction, or cleanup fails.
      * @throws Throwable                    When an unexpected processing error occurs.
      */
     public function processUploadedDocument(UploadedFile $file, int $domainId, int $actorId): string
     {
+        if ($domainId <= 0 || $actorId <= 0) {
+            throw new InvalidArgumentException('Domain and actor identifiers must be positive.');
+        }
         if (! $file->isValid() || $file->hasMoved()) {
             throw new RuntimeException('Invalid uploaded file: ' . $file->getErrorString());
         }
@@ -1216,63 +1477,72 @@ class DomainService
             throw new DomainAuthorizationException('Actor is not authorized to upload for this record.');
         }
 
-        $dir = WRITEPATH . 'tmp/uploads/' . $domainId . '/';
-        $this->ensureDirectory($dir);
-
-        $secureName = $file->getRandomName();
-        if (! $file->move($dir, $secureName)) {
-            throw new RuntimeException('Failed to stage uploaded file: ' . $file->getErrorString());
+        $metadata = $record->metadata;
+        if ($metadata === null) {
+            $metadata = [];
         }
-        $stagedPath = $dir . $secureName;
 
         $db = $this->requireConnection();
+        $dir = WRITEPATH . 'uploads/domain/' . $domainId . '/';
+        $this->ensureDirectory($dir);
+
+        $randomName = $file->getRandomName();
+        $randomStem = pathinfo($randomName, PATHINFO_FILENAME);
+        if (preg_match('/\A[a-zA-Z0-9_-]+\z/', $randomStem) !== 1) {
+            throw new RuntimeException('Generated upload filename is invalid.');
+        }
+        $secureName  = $randomStem . '.' . $extension;
+        $storedPath  = $dir . $secureName;
+        $relativePath = 'uploads/domain/' . $domainId . '/' . $secureName;
+
+        if ($file->move($dir, $secureName) !== true) {
+            throw new RuntimeException('Failed to move uploaded file into private storage.');
+        }
+        if (! is_file($storedPath)) {
+            throw new RuntimeException('Uploaded file is missing from private storage after move.');
+        }
+
+        $metadata['storage_path'] = $relativePath;
+        $metadata['mime_type']    = $mimeType;
+        $metadata['extension']    = $extension;
+        $metadataJson             = json_encode($metadata, JSON_THROW_ON_ERROR);
+
         if (! $db->transBegin()) {
-            if (is_file($stagedPath) && ! unlink($stagedPath)) {
-                log_message('critical', 'Failed to purge staged file after transBegin failure', [
-                    'staged_path' => $stagedPath,
+            if (! unlink($storedPath)) {
+                log_message('critical', 'Failed to remove private upload after transaction start failure', [
+                    'stored_path' => $storedPath,
                     'domain_id'   => $domainId,
                 ]);
+                throw new RuntimeException('Failed to start metadata transaction and remove private upload.');
             }
-            throw new RuntimeException('Failed to begin upload metadata transaction.');
+            throw new RuntimeException('Failed to begin document metadata transaction.');
         }
 
         try {
-            $remoteLocator             = 'cloud_bucket://domains/' . $domainId . '/' . $secureName;
-            $metadata                  = is_array($record->metadata) ? $record->metadata : [];
-            $metadata['cloud_locator'] = $remoteLocator;
-            $metadata['mime_type']     = $mimeType;
-            $metadata['extension']     = $extension;
-
-            if (! $this->domainModel->update($record->id, ['metadata' => $metadata])) {
+            if (! $this->domainModel->update($record->id, ['metadata' => $metadataJson])) {
                 throw new RuntimeException('Failed to persist document metadata.');
             }
             if (! $db->transCommit()) {
                 throw new RuntimeException('Failed to commit upload metadata transaction.');
             }
-            if (! unlink($stagedPath)) {
-                log_message('critical', 'Failed to purge ephemeral upload staging', [
-                    'staged_path' => $stagedPath,
-                    'domain_id'   => $domainId,
-                ]);
-                throw new RuntimeException('Failed to purge ephemeral upload staging: ' . $stagedPath);
-            }
 
             log_message('info', 'DomainService::processUploadedDocument completed', [
                 'domain_id' => $domainId,
                 'actor_id'  => $actorId,
-                'locator'   => $remoteLocator,
+                'storage_path' => $relativePath,
             ]);
 
-            return $remoteLocator;
+            return $relativePath;
         } catch (Throwable $e) {
             if ($db->transDepth > 0) {
                 $db->transRollback();
             }
-            if (is_file($stagedPath) && ! unlink($stagedPath)) {
-                log_message('critical', 'Failed to purge staged file during rollback', [
-                    'staged_path' => $stagedPath,
+            if (! unlink($storedPath) && is_file($storedPath)) {
+                log_message('critical', 'Failed to remove private upload during rollback', [
+                    'stored_path' => $storedPath,
                     'domain_id'   => $domainId,
                 ]);
+                throw new RuntimeException('Document persistence failed and private upload cleanup failed.', 0, $e);
             }
             log_message(
                 'error',
@@ -1284,7 +1554,7 @@ class DomainService
     }
 
     /**
-     * Authorizes actor access and materializes an ephemeral download file with shutdown cleanup.
+     * Authorizes actor access and resolves the document from private WRITEPATH storage.
      *
      * @param int $domainId Target domain identifier (> 0).
      * @param int $actorId  Authenticated actor identifier (> 0).
@@ -1293,7 +1563,7 @@ class DomainService
      *
      * @throws DomainNotFoundException      When the record or document metadata is missing.
      * @throws DomainAuthorizationException When the record is inactive or owned by another actor.
-     * @throws RuntimeException             When ephemeral download staging fails.
+     * @throws RuntimeException             When stored metadata or its private path is invalid.
      */
     public function prepareAuthorizedDownload(int $domainId, int $actorId): DocumentDownload
     {
@@ -1312,39 +1582,41 @@ class DomainService
         $meta = $record->metadata;
         if (
             ! is_array($meta)
-            || ! isset($meta['cloud_locator'], $meta['extension'])
-            || ! is_string($meta['cloud_locator'])
+            || ! isset($meta['storage_path'], $meta['mime_type'], $meta['extension'])
+            || ! is_string($meta['storage_path'])
+            || ! is_string($meta['mime_type'])
             || ! is_string($meta['extension'])
         ) {
             throw new DomainNotFoundException('Document metadata is missing from domain record.');
         }
 
-        if (! in_array($meta['extension'], self::ALLOWED_MIME_EXTENSIONS, true)) {
-            throw new RuntimeException('Stored document extension is invalid.');
+        if (
+            ! isset(self::ALLOWED_MIME_EXTENSIONS[$meta['mime_type']])
+            || self::ALLOWED_MIME_EXTENSIONS[$meta['mime_type']] !== $meta['extension']
+        ) {
+            throw new RuntimeException('Stored document MIME type and extension are inconsistent.');
         }
 
-        $dir = WRITEPATH . 'tmp/downloads/';
-        $this->ensureDirectory($dir);
-
-        $tempPath = $dir . 'dl_' . bin2hex(random_bytes(16)) . '.' . $meta['extension'];
-        $listener = null;
-        $listener = static function () use ($tempPath, &$listener): void {
-            if (is_callable($listener)) {
-                Events::removeListener('post_system', $listener);
-            }
-            if (is_file($tempPath) && ! unlink($tempPath)) {
-                log_message('critical', 'Failed to purge ephemeral download file', ['temp_path' => $tempPath]);
-            }
-        };
-        Events::on('post_system', $listener);
-
-        // Example stub: Cloud SDK adapter fetches $meta['cloud_locator'] bytes into $tempPath.
-        if (file_put_contents($tempPath, $meta['cloud_locator']) === false) {
-            Events::removeListener('post_system', $listener);
-            throw new RuntimeException('Failed to write ephemeral download file.');
+        $expectedPrefix = 'uploads/domain/' . $domainId . '/';
+        if (
+            ! str_starts_with($meta['storage_path'], $expectedPrefix)
+            || str_contains($meta['storage_path'], '..')
+            || str_contains($meta['storage_path'], '\\')
+        ) {
+            throw new RuntimeException('Stored document path escapes its private storage directory.');
         }
 
-        return new DocumentDownload($tempPath, 'domain_export_' . $domainId . '.' . $meta['extension']);
+        $storageRoot = realpath(WRITEPATH . 'uploads/domain');
+        $filePath    = realpath(WRITEPATH . $meta['storage_path']);
+        if (
+            $storageRoot === false
+            || $filePath === false
+            || ! str_starts_with($filePath, $storageRoot . DIRECTORY_SEPARATOR)
+        ) {
+            throw new DomainNotFoundException('Private document file does not exist.');
+        }
+
+        return new DocumentDownload($filePath, 'domain_document_' . $domainId . '.' . $meta['extension']);
     }
 
     /**
@@ -1437,7 +1709,7 @@ class DomainController extends BaseController
     /**
      * Controller-scoped helper list.
      *
-     * @var array<int, string>
+     * @var list<string>
      */
     protected $helpers = ['strict_view', 'form'];
 
@@ -1457,7 +1729,7 @@ class DomainController extends BaseController
     {
         $service = service('domainService');
         if (! $service instanceof DomainService) {
-            throw new RuntimeException('DomainService could not be resolved.');
+            throw new RuntimeException('DomainService is unavailable.');
         }
 
         $this->domainService = $service;
@@ -1537,6 +1809,11 @@ class DomainController extends BaseController
      */
     public function index(): string|ResponseInterface
     {
+        $actorId = $this->resolveAuthenticatedActorId();
+        if ($actorId === null) {
+            return $this->response->setStatusCode(401, 'Unauthorized');
+        }
+
         return view('App\Modules\[ModuleName]\Views\record\index', [
             'pageTitle'       => 'Domain Records',
             'metaDescription' => 'Review active domain records.',
@@ -1545,7 +1822,7 @@ class DomainController extends BaseController
             'robotsTag'       => 'noindex, follow',
             'metaImage'       => base_url('assets/images/og-default.jpg'),
             'schemaJson'      => null,
-            'data'            => $this->domainService->getAllRecords(),
+            'data'            => $this->domainService->getAllRecords($actorId),
         ]);
     }
 
@@ -1666,7 +1943,7 @@ class DomainController extends BaseController
         $file = $this->request->getFile('document');
         if (! $file instanceof UploadedFile || ! $file->isValid() || $file->hasMoved()) {
             return redirect()->to(url_to('domain.record.index'))
-                ->with('error', 'The uploaded file is invalid or could not be processed.');
+                ->with('error', 'The uploaded file failed validation or processing.');
         }
 
         try {
@@ -1701,7 +1978,7 @@ class DomainController extends BaseController
     }
 
     /**
-     * Streams an authorized domain document from ephemeral staging.
+     * Streams an authorized domain document from private storage.
      *
      * @param int $domainId Positive domain identifier from route parameter.
      *
@@ -1721,7 +1998,7 @@ class DomainController extends BaseController
 
         try {
             $dto      = $this->domainService->prepareAuthorizedDownload($domainId, $actorId);
-            $download = $this->response->download($dto->tempPath, null, true);
+            $download = $this->response->download($dto->filePath, null, true);
             if (! $download instanceof DownloadResponse) {
                 throw new RuntimeException('Failed to initialize DownloadResponse.');
             }
@@ -1845,7 +2122,7 @@ if (! function_exists('strict_old_string')) {
 
 if (! function_exists('strict_flash_string')) {
     /**
-     * Retrieves an optional session flash string, rejecting non-string payloads.
+     * Retrieves a session flash string when present, rejecting non-string payloads.
      *
      * @param string $key Session flash key.
      *
@@ -1938,13 +2215,22 @@ if (! function_exists('safe_url')) {
         if ($url === '') {
             throw new \InvalidArgumentException('URL cannot be empty.');
         }
+        if (preg_match('/[\x00-\x20\x7f\\\\]/', $url) === 1) {
+            throw new \InvalidArgumentException('URL contains whitespace, control characters, or backslashes.');
+        }
         if (str_starts_with($url, '/') && ! str_starts_with($url, '//')) {
             return $url;
         }
 
-        $scheme = parse_url($url, PHP_URL_SCHEME);
-        if (! is_string($scheme) || ! in_array(strtolower($scheme), ['http', 'https'], true)) {
-            throw new \InvalidArgumentException('Disallowed URL scheme in: ' . $url);
+        $parts = parse_url($url);
+        if (
+            $parts === false
+            || ! isset($parts['scheme'], $parts['host'])
+            || isset($parts['user'])
+            || isset($parts['pass'])
+            || ! in_array(strtolower($parts['scheme']), ['http', 'https'], true)
+        ) {
+            throw new \InvalidArgumentException('Disallowed or malformed URL.');
         }
 
         return $url;
@@ -2469,14 +2755,24 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use App\Modules\[ModuleName]\Libraries\DomainService;
+use App\Modules\[ModuleName]\Entities\DomainEntity;
+use App\Modules\[ModuleName]\Models\DomainModel;
 use App\Modules\[ModuleName]\Models\DomainsModel;
+use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\HTTP\DownloadResponse;
+use CodeIgniter\HTTP\Files\UploadedFile;
+use CodeIgniter\HTTP\Response;
 use CodeIgniter\I18n\Time;
+use CodeIgniter\Security\Exceptions\SecurityException;
 use CodeIgniter\Router\RouteCollection;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\Fabricator;
 use CodeIgniter\Test\FeatureTestTrait;
 use Config\Services;
+use InvalidArgumentException;
+use PHPUnit\Framework\MockObject\MockObject;
 use RuntimeException;
 use Tests\Support\Fakers\DomainFabricatorModel;
 
@@ -2502,7 +2798,7 @@ class DomainControllerTest extends CIUnitTestCase
     /**
      * Restricts test migrations to the target module namespace.
      *
-     * @var string|null
+     * @var list<string>|string|null
      */
     protected $namespace = 'App\Modules\[ModuleName]';
 
@@ -2527,13 +2823,26 @@ class DomainControllerTest extends CIUnitTestCase
             'domain',
             ['namespace' => 'App\Modules\[ModuleName]\Controllers'],
             static function (RouteCollection $routes): void {
-                $routes->get('record', 'DomainController::index', ['as' => 'domain.record.index']);
-                $routes->get('record/new', 'DomainController::new', ['as' => 'domain.record.new']);
-                $routes->post('record', 'DomainController::create', ['as' => 'domain.record.create']);
+                $routes->get('record', 'DomainController::index', [
+                    'as'     => 'domain.record.index',
+                    'filter' => 'auth',
+                ]);
+                $routes->get('record/new', 'DomainController::new', [
+                    'as'     => 'domain.record.new',
+                    'filter' => 'auth',
+                ]);
+                $routes->post('record', 'DomainController::create', [
+                    'as'     => 'domain.record.create',
+                    'filter' => ['auth', 'throttle:5,60'],
+                ]);
+                $routes->post('file/upload', 'DomainController::upload', [
+                    'as'     => 'domain.file.upload',
+                    'filter' => ['auth', 'throttle:10,60'],
+                ]);
                 $routes->get(
                     'file/download/(:num)',
                     'DomainController::download/$1',
-                    ['as' => 'domain.file.download']
+                    ['as' => 'domain.file.download', 'filter' => ['auth', 'throttle:30,60']]
                 );
             }
         );
@@ -2552,16 +2861,52 @@ class DomainControllerTest extends CIUnitTestCase
     }
 
     /**
+     * Converts a named URL to the relative URI path accepted by FeatureTestTrait.
+     *
+     * @param string             $routeName Named route.
+     * @param int|string         ...$args    Route parameters.
+     *
+     * @return string
+     *
+     * @throws RuntimeException When the route URL has no path component.
+     */
+    private function routePath(string $routeName, int|string ...$args): string
+    {
+        $path = parse_url(url_to($routeName, ...$args), PHP_URL_PATH);
+        if (! is_string($path) || $path === '') {
+            throw new RuntimeException('Named route URL does not contain a path.');
+        }
+
+        $indexPage = config(\Config\App::class)->indexPage;
+        if ($indexPage !== '' && str_starts_with($path, '/' . $indexPage . '/')) {
+            $path = substr($path, strlen('/' . $indexPage));
+        }
+
+        return $path;
+    }
+
+    /**
      * Verifies index route renders the empty state cleanly.
      *
      * @return void
      */
     public function testIndexViewRendersSuccessfully(): void
     {
-        $response = $this->withSession(['user_id' => 10])->get(url_to('domain.record.index'));
+        $response = $this->withSession(['user_id' => 10])->get($this->routePath('domain.record.index'));
         $response->assertStatus(200);
         $response->assertSee('Domain Records', 'h1');
         $response->assertSee('No domain records found.');
+        ob_start();
+        $response->response()->send();
+        $sentBody = ob_get_clean();
+        if (! is_string($sentBody)) {
+            throw new RuntimeException('Failed to capture finalized CSP response body.');
+        }
+
+        $cspHeader = $response->response()->getHeaderLine('Content-Security-Policy');
+        self::assertNotSame('', $cspHeader);
+        self::assertStringContainsString('nonce-', $cspHeader);
+        self::assertStringContainsString('nonce="', $sentBody);
     }
 
     /**
@@ -2574,16 +2919,12 @@ class DomainControllerTest extends CIUnitTestCase
     public function testCreateSavesToDatabaseAndRedirects(): void
     {
         $domainsModel = model(DomainsModel::class);
-        if (! $domainsModel instanceof DomainsModel) {
-            throw new RuntimeException('Failed to resolve DomainsModel.');
-        }
-
         $domainId = $domainsModel->insert(['slug' => 'core-domain'], true);
         if (! is_int($domainId)) {
             throw new RuntimeException('Failed to insert parent domain fixture.');
         }
 
-        $response = $this->withSession(['user_id' => 10])->post(url_to('domain.record.create'), [
+        $response = $this->withSession(['user_id' => 10])->post($this->routePath('domain.record.create'), [
             'domain_id'    => (string) $domainId,
             'value'        => '520.45',
             csrf_token()   => csrf_hash(),
@@ -2591,7 +2932,7 @@ class DomainControllerTest extends CIUnitTestCase
 
         $response->assertRedirectTo(url_to('domain.record.index'));
         $response->assertSessionHas('success');
-        $this->seeInDatabase('domain_table', [
+        $this->seeInDatabase('domain_records', [
             'domain_id' => $domainId,
             'owner_id'  => 10,
             'value'     => '520.45',
@@ -2606,13 +2947,27 @@ class DomainControllerTest extends CIUnitTestCase
      */
     public function testCreateFailsValidationOnMissingInput(): void
     {
-        $response = $this->withSession(['user_id' => 10])->post(url_to('domain.record.create'), [
+        $response = $this->withSession(['user_id' => 10])->post($this->routePath('domain.record.create'), [
             csrf_token() => csrf_hash(),
         ]);
 
         $response->assertRedirectTo(url_to('domain.record.new'));
         $response->assertSessionHas('errors');
-        $this->seeNumRecords(0, 'domain_table');
+        $this->seeNumRecords(0, 'domain_records', []);
+    }
+
+    /**
+     * Verifies an invalid CSRF token is rejected without a Referer redirect.
+     *
+     * @return void
+     */
+    public function testInvalidCsrfTokenReturns403(): void
+    {
+        $this->expectException(SecurityException::class);
+        $this->withSession(['user_id' => 10])->post(
+            $this->routePath('domain.record.create'),
+            [csrf_token() => 'invalid-token']
+        );
     }
 
     /**
@@ -2625,10 +2980,6 @@ class DomainControllerTest extends CIUnitTestCase
     public function testDownloadDeniesUnauthorizedActorWith403(): void
     {
         $domainsModel = model(DomainsModel::class);
-        if (! $domainsModel instanceof DomainsModel) {
-            throw new RuntimeException('Failed to resolve DomainsModel.');
-        }
-
         $domainId = $domainsModel->insert(['slug' => 'restricted-domain'], true);
         if (! is_int($domainId)) {
             throw new RuntimeException('Failed to insert parent domain fixture.');
@@ -2638,8 +2989,248 @@ class DomainControllerTest extends CIUnitTestCase
         $fabricator->setOverrides(['domain_id' => $domainId, 'owner_id' => 10, 'is_active' => 1]);
         $fabricator->create();
 
-        $response = $this->withSession(['user_id' => 99])->get(url_to('domain.file.download', $domainId));
+        $response = $this->withSession(['user_id' => 99])->get(
+            $this->routePath('domain.file.download', $domainId)
+        );
         $response->assertStatus(403);
+    }
+
+    /**
+     * Verifies native private upload persistence and intact authorized downloads.
+     *
+     * @return void
+     *
+     * @throws RuntimeException When fixture or service setup fails.
+     */
+    public function testUploadPersistsPrivateFileAndDownloadStreamsItsBytes(): void
+    {
+        $domainsModel = model(DomainsModel::class);
+        $domainModel  = model(DomainModel::class);
+        $service      = service('domainService');
+        if (
+            ! $service instanceof DomainService
+        ) {
+            throw new RuntimeException('DomainService is unavailable.');
+        }
+
+        $domainId = $domainsModel->insert(['slug' => 'document-domain'], true);
+        if (! is_int($domainId)) {
+            throw new RuntimeException('Failed to insert document domain fixture.');
+        }
+
+        $recordId = $domainModel->insert([
+            'domain_id' => $domainId,
+            'owner_id'  => 10,
+            'value'     => '15.00',
+            'is_active' => 1,
+            'metadata'  => null,
+        ], true);
+        if (! is_int($recordId)) {
+            throw new RuntimeException('Failed to insert document record fixture.');
+        }
+
+        $contents   = "%PDF-1.4\nprivate-document-fixture\n";
+        $fixturePath = WRITEPATH . 'tmp/document-upload-fixture.pdf';
+        $filename    = '0123456789abcdef0123456789abcdef.pdf';
+        $storageDir  = WRITEPATH . 'uploads/domain/' . $domainId . '/';
+        $storedPath  = $storageDir . $filename;
+
+        try {
+            $fixtureDirectory = dirname($fixturePath);
+            if (! is_dir($fixtureDirectory) && ! mkdir($fixtureDirectory, 0755, true)) {
+                throw new RuntimeException('Failed to create upload fixture directory.');
+            }
+
+            $written = file_put_contents($fixturePath, $contents);
+            if ($written !== strlen($contents)) {
+                throw new RuntimeException('Failed to create upload fixture.');
+            }
+
+            /** @var UploadedFile&MockObject $file */
+            $file = $this->createMock(UploadedFile::class);
+            $file->method('isValid')->willReturn(true);
+            $file->method('hasMoved')->willReturn(false);
+            $file->method('getMimeType')->willReturn('application/pdf');
+            $file->method('getRandomName')->willReturn($filename);
+            $file->expects(self::once())
+                ->method('move')
+                ->with($storageDir, $filename)
+                ->willReturnCallback(static function (string $targetPath, string $name) use ($contents): bool {
+                    $copy = file_put_contents($targetPath . $name, $contents);
+                    if ($copy !== strlen($contents)) {
+                        throw new RuntimeException('Failed to move upload fixture into private storage.');
+                    }
+
+                    return true;
+                });
+
+            $relativePath = $service->processUploadedDocument($file, $domainId, 10);
+            self::assertSame('uploads/domain/' . $domainId . '/' . $filename, $relativePath);
+            self::assertFileExists($storedPath);
+
+            $download = $service->prepareAuthorizedDownload($domainId, 10);
+            self::assertSame(realpath($storedPath), $download->filePath);
+
+            $responseService = service('response');
+            if (! $responseService instanceof Response) {
+                throw new RuntimeException('Response service is unavailable.');
+            }
+
+            $response = $responseService->download($download->filePath, null, true);
+            if (! $response instanceof DownloadResponse) {
+                throw new RuntimeException('Failed to create document DownloadResponse.');
+            }
+
+            ob_start();
+            $response->send();
+            $streamed = ob_get_clean();
+            if (! is_string($streamed)) {
+                throw new RuntimeException('Failed to capture streamed document response.');
+            }
+            self::assertSame($contents, $streamed);
+            self::assertFileExists($storedPath);
+        } finally {
+            foreach ([$fixturePath, $storedPath] as $path) {
+                if (is_file($path) && ! unlink($path)) {
+                    throw new RuntimeException('Failed to clean up document test fixture: ' . $path);
+                }
+            }
+        }
+    }
+
+    /**
+     * Verifies protected routes reject requests without an actor session.
+     *
+     * @return void
+     */
+    public function testProtectedRouteRejectsMissingActorWith401(): void
+    {
+        $response = $this->get($this->routePath('domain.record.index'));
+        $response->assertStatus(401);
+    }
+
+    /**
+     * Verifies invalid and absent download resources return distinct statuses.
+     *
+     * @return void
+     */
+    public function testDownloadReturns400ForInvalidIdAnd404ForMissingRecord(): void
+    {
+        $invalid = $this->withSession(['user_id' => 10])->get(
+            $this->routePath('domain.file.download', 0)
+        );
+        $invalid->assertStatus(400);
+
+        $missing = $this->withSession(['user_id' => 10])->get(
+            $this->routePath('domain.file.download', random_int(100_000_000, 999_999_999))
+        );
+        $missing->assertStatus(404);
+    }
+
+    /**
+     * Verifies the configured download threshold returns HTTP 429 on exhaustion.
+     *
+     * @return void
+     */
+    public function testDownloadThrottleReturns429AfterConfiguredCapacity(): void
+    {
+        $domainId = random_int(100_000_000, 999_999_999);
+        $path     = $this->routePath('domain.file.download', $domainId);
+
+        for ($attempt = 1; $attempt <= 30; $attempt++) {
+            $response = $this->withSession(['user_id' => 10])->get($path);
+            $response->assertStatus(404);
+        }
+
+        $limited = $this->withSession(['user_id' => 10])->get($path);
+        $limited->assertStatus(429);
+    }
+
+    /**
+     * Verifies safe_url accepts supported URLs and rejects browser-normalized escape forms.
+     *
+     * @return void
+     */
+    public function testSafeUrlRejectsUnsafeTargets(): void
+    {
+        helper('strict_view');
+        self::assertSame('/domain/record', safe_url('/domain/record'));
+        self::assertSame('https://example.test/document', safe_url('https://example.test/document'));
+
+        $unsafeUrls = [
+            '//evil.test',
+            '/\\evil.test',
+            "/\n//evil.test",
+            'javascript:alert(1)',
+            'https://user@example.test/',
+        ];
+        foreach ($unsafeUrls as $url) {
+            try {
+                safe_url($url);
+            } catch (InvalidArgumentException) {
+                continue;
+            }
+
+            self::fail('Unsafe URL was accepted by safe_url().');
+        }
+    }
+
+    /**
+     * Verifies failed transaction startup removes the already-moved private file.
+     *
+     * @return void
+     */
+    public function testUploadCompensatesWhenTransactionCannotStart(): void
+    {
+        $domainId   = random_int(100_000_000, 999_999_999);
+        $filename   = 'fedcba9876543210fedcba9876543210.pdf';
+        $storageDir = WRITEPATH . 'uploads/domain/' . $domainId . '/';
+        $storedPath = $storageDir . $filename;
+        $contents   = 'failure-fixture';
+
+        $record = new DomainEntity([
+            'domain_id' => $domainId,
+            'owner_id'  => 10,
+            'is_active' => 1,
+            'metadata'  => null,
+        ]);
+        $connection = $this->createMock(BaseConnection::class);
+        $connection->method('transBegin')->willReturn(false);
+
+        $model = $this->getMockBuilder(DomainModel::class)
+            ->disableOriginalConstructor()
+            ->addMethods(['select', 'where'])
+            ->onlyMethods(['first'])
+            ->getMock();
+        $model->method('select')->willReturnSelf();
+        $model->method('where')->willReturnSelf();
+        $model->method('first')->willReturn($record);
+        (new \ReflectionProperty(\CodeIgniter\BaseModel::class, 'db'))->setValue($model, $connection);
+
+        /** @var UploadedFile&MockObject $file */
+        $file = $this->createMock(UploadedFile::class);
+        $file->method('isValid')->willReturn(true);
+        $file->method('hasMoved')->willReturn(false);
+        $file->method('getMimeType')->willReturn('application/pdf');
+        $file->method('getRandomName')->willReturn($filename);
+        $file->method('move')->willReturnCallback(
+            static function (string $targetPath, string $name) use ($contents): bool {
+                return file_put_contents($targetPath . $name, $contents) === strlen($contents);
+            }
+        );
+
+        $service = new DomainService($model);
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Failed to begin document metadata transaction.');
+
+        try {
+            $service->processUploadedDocument($file, $domainId, 10);
+        } finally {
+            self::assertFileDoesNotExist($storedPath);
+            if (is_dir($storageDir) && ! rmdir($storageDir)) {
+                throw new RuntimeException('Failed to remove upload failure-test directory.');
+            }
+        }
     }
 }
 ```
