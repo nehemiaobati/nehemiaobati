@@ -101,7 +101,7 @@ Only directories containing files SHALL be created, EXCEPT `Config/Routes.php` a
 ### 3.5 Views (`Views/`)
 
 - **MUST** open with `<?php` and `declare(strict_types=1);` followed by a top-level multiline `@var` PHPDoc block typing `\CodeIgniter\View\View $this` and every variable supplied to the template.
-- **Layout & Structure:** Module page views MUST immediately follow the PHP header with `<?= $this->extend('layouts/default') ?>` and place page content in `section('content')` and navigation in `section('nav_items')`. Views MUST define `styles` or `scripts` sections when they contribute page-specific assets. Reusable partials (`app/Views/partials/*`) and pager templates (`app/Views/Pagers/*`) MUST omit `$this->extend(...)`.
+- **Layout & Structure:** Module page views MUST immediately follow the PHP header with `<?= $this->extend('layouts/default') ?>` and place page content in `section('content')`, up to five primary navigation links in `section('nav_items')`, additional links in `section('overflow_nav_items')`, and the single header CTA in `section('primary_action')`. Primary navigation fragments MUST be ID-free because the layout renders them for desktop and offcanvas navigation. Each page MUST provide semantic `<section>` and `<article>` landmarks; the shared layout MUST provide semantic `<header>`, `<nav>`, `<main>`, and `<footer>` landmarks. Views MUST define `styles` or `scripts` sections when they contribute page-specific assets. Reusable partials (`app/Views/partials/*`) and pager templates (`app/Views/Pagers/*`) MUST omit `$this->extend(...)`.
 - **Complexity & Escaping:** Maximum conditional (`if`/`elseif`/`else`) nesting depth is `1` (exclusive of outer `foreach` data iteration); maximum consecutive raw PHP block is `5` lines; all dynamic scalar output MUST be escaped via `esc($v, 'html'|'attr'|'js')` and validated via `strict_view_helper` functions (blind casts and `old('field', '')` fallbacks are **FORBIDDEN**).
 - **FORBIDDEN:** DB calls, Service/Model instantiation, and raw unvalidated access to `session()`, `old()`, or `lang()`.
 
@@ -181,8 +181,9 @@ Only directories containing files SHALL be created, EXCEPT `Config/Routes.php` a
 
 ## Part 10: Frontend Blueprints & Bootstrap 5.3
 
-- **Framework:** Views MUST use native Bootstrap 5.3+ utilities and components (`.container`, `.container-fluid`, `.row`, `.col-*`, `.vstack`, `.hstack`, `.gap-*`, `.form-floating`, `.btn-primary`, `.btn-outline-secondary`, `.btn-outline-danger`/`.btn-danger`, `.hstack.gap-2`). Only `--theme-*` Bootstrap CSS custom property mappings and `:focus-visible` rules inside `<style <?= csp_style_nonce() ?>>` in the base layout SHALL be used for custom styling; all other custom component CSS, inline `style=""`, hardcoded hex colors, and third-party CSS frameworks are **FORBIDDEN**.
-- **Themes & Layouts:** Layouts MUST set `<html data-bs-theme="light|dark">`. Page views MUST extend `layouts/default`; the layout MUST NOT couple to module routes (module navigation MUST be injected via `renderSection('nav_items')`).
+- **Framework:** Views MUST use native Bootstrap 5.3+ utilities and components (`.container`, `.container-fluid`, `.row`, `.col-*`, `.vstack`, `.hstack`, `.gap-*`, `.form-floating`, `.btn-primary`, `.btn-outline-secondary`, `.btn-outline-danger`/`.btn-danger`, `.hstack.gap-2`). The base layout MUST include the HTML skill's complete light/dark `--bs-*` theme-variable mapping and `--theme-*` aliases, plus `:focus-visible` rules, inside `<style <?= csp_style_nonce() ?>>`; these mandated theme tokens are the ONLY exception to the prohibition on hardcoded hex colors. Other custom component CSS, inline `style=""`, hardcoded hex colors, and third-party CSS frameworks are **FORBIDDEN**.
+- **Themes & Layouts:** Layouts MUST render `data-bs-theme="light|dark"` and provide a working, accessible theme toggle that persists the selected theme without silent exception handling. Page views MUST extend `layouts/default`; the layout MUST NOT couple to module routes (module navigation and the single primary header action MUST be injected via `renderSection('nav_items')`, `renderSection('overflow_nav_items')`, and `renderSection('primary_action')`). The header MUST use the sticky Bootstrap navbar, semantic primary `<nav>`, and offcanvas menu pattern in Appendix 10. Page content MUST preserve light/dark contrast and theme-aware surfaces.
+- **Interaction States:** Interactive buttons MUST support Bootstrap default, hover, active, disabled, and loading states; submit buttons MUST enter a disabled spinner/loading state while a marked form submits. Every icon-only button MUST have an accessible name and Bootstrap tooltip. Forms MUST implement default, `.focus-ring`, `.is-invalid`, warning, and `.is-valid` states using server-provided validation messages/state and the HTML skill's markup pattern.
 - **SEO & JSON-LD:** Layouts MUST render `pageTitle`, `metaDescription`, `metaKeywords`, `canonicalUrl`, `robotsTag`, `metaImage`, and `schemaJson`. `$schemaJson` MUST be serialized ONLY via `json_encode($schemaJson, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)` (manual JSON concatenation or `esc(..., 'js')` is **FORBIDDEN**).
 
 ---
@@ -2387,6 +2388,15 @@ if (! is_string($csrfTokenName) || $csrfTokenName === '') {
     <meta name="twitter:title" content="<?= esc($pageTitle, 'attr') ?>">
     <meta name="twitter:description" content="<?= esc($metaDescription, 'attr') ?>">
     <meta name="twitter:image" content="<?= esc(safe_url($metaImage), 'attr') ?>">
+    <script <?= csp_script_nonce() ?>>
+        const savedTheme = window.localStorage.getItem('ui-theme');
+        if (savedTheme !== null && savedTheme !== 'light' && savedTheme !== 'dark') {
+            throw new Error('Stored UI theme is invalid.');
+        }
+        if (savedTheme !== null) {
+            document.documentElement.dataset.bsTheme = savedTheme;
+        }
+    </script>
     <link rel="stylesheet"
           href="<?= esc(safe_url(base_url('assets/vendor/bootstrap/css/bootstrap.min.css')), 'attr') ?>">
     <?php if ($schemaJson !== null) : ?>
@@ -2398,6 +2408,57 @@ if (! is_string($csrfTokenName) || $csrfTokenName === '') {
         </script>
     <?php endif ?>
     <style <?= csp_style_nonce() ?>>
+        :root,
+        [data-bs-theme="light"] {
+            --bs-primary: #0057ff;
+            --bs-primary-rgb: 0, 87, 255;
+            --bs-primary-bg-subtle: #ebf1ff;
+            --bs-primary-border-subtle: #b8d0ff;
+            --bs-primary-text-emphasis: #003399;
+
+            --bs-body-bg: #ffffff;
+            --bs-body-bg-rgb: 255, 255, 255;
+            --bs-body-color: #0a0a0d;
+            --bs-body-color-rgb: 10, 10, 13;
+
+            --bs-secondary-bg: #f8f9fa;
+            --bs-tertiary-bg: #f1f3f5;
+            --bs-secondary-color: rgba(10, 10, 13, 0.62);
+            --bs-border-color: rgba(10, 10, 13, 0.1);
+
+            --bs-link-color: #0057ff;
+            --bs-link-hover-color: #0041c2;
+            --bs-focus-ring-color: rgba(0, 87, 255, 0.28);
+
+            --bs-box-shadow-sm: 0 2px 8px rgba(10, 10, 13, 0.04);
+            --bs-box-shadow: 0 8px 24px rgba(10, 10, 13, 0.07);
+            --bs-box-shadow-lg: 0 16px 40px rgba(10, 10, 13, 0.12);
+        }
+        [data-bs-theme="dark"] {
+            --bs-primary: #3b82f6;
+            --bs-primary-rgb: 59, 130, 246;
+            --bs-primary-bg-subtle: rgba(59, 130, 246, 0.14);
+            --bs-primary-border-subtle: rgba(59, 130, 246, 0.3);
+            --bs-primary-text-emphasis: #93c5fd;
+
+            --bs-body-bg: #0a0a0d;
+            --bs-body-bg-rgb: 10, 10, 13;
+            --bs-body-color: #f8f9fa;
+            --bs-body-color-rgb: 248, 249, 250;
+
+            --bs-secondary-bg: #121217;
+            --bs-tertiary-bg: #1a1a22;
+            --bs-secondary-color: rgba(248, 249, 250, 0.62);
+            --bs-border-color: rgba(248, 249, 250, 0.1);
+
+            --bs-link-color: #60a5fa;
+            --bs-link-hover-color: #93c5fd;
+            --bs-focus-ring-color: rgba(59, 130, 246, 0.35);
+
+            --bs-box-shadow-sm: none;
+            --bs-box-shadow: 0 0 0 1px rgba(248, 249, 250, 0.08);
+            --bs-box-shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.55);
+        }
         :root,
         [data-bs-theme="light"],
         [data-bs-theme="dark"] {
@@ -2415,30 +2476,62 @@ if (! is_string($csrfTokenName) || $csrfTokenName === '') {
     <?= $this->renderSection('styles') ?>
 </head>
 <body class="bg-body-tertiary text-body min-vh-100 d-flex flex-column">
-    <header class="navbar navbar-expand-lg bg-body border-bottom">
-        <div class="container">
+    <header class="navbar navbar-expand-lg sticky-top bg-body border-bottom">
+        <nav class="container" aria-label="Primary navigation">
             <a class="navbar-brand fw-bold" href="<?= esc(safe_url(base_url('/')), 'attr') ?>">Application Portal</a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
-                    data-bs-target="#navContent" aria-controls="navContent"
-                    aria-expanded="false" aria-label="Toggle navigation">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navContent">
-                <ul class="navbar-nav me-auto mb-2 mb-lg-0">
-                    <?= $this->renderSection('nav_items') ?>
-                </ul>
+            <ul class="navbar-nav me-auto gap-lg-2 d-none d-lg-flex">
+                <?= $this->renderSection('nav_items', true) ?>
+            </ul>
+            <div class="d-flex align-items-center gap-2 ms-auto order-lg-3">
+                <button id="themeToggle" type="button" class="btn btn-outline-secondary btn-sm"
+                        aria-pressed="false" aria-label="Toggle color theme">Theme: Light</button>
+                <?= $this->renderSection('primary_action') ?>
+                <button class="navbar-toggler" type="button" data-bs-toggle="offcanvas"
+                        data-bs-target="#primaryOffcanvas" aria-controls="primaryOffcanvas"
+                        aria-label="Open menu">
+                    <span class="navbar-toggler-icon me-2" aria-hidden="true"></span>
+                    <span>Menu</span>
+                </button>
             </div>
-        </div>
+            <div class="offcanvas offcanvas-end" tabindex="-1" id="primaryOffcanvas"
+                 aria-labelledby="primaryOffcanvasLabel">
+                <div class="offcanvas-header border-bottom">
+                    <h2 class="h5 offcanvas-title mb-0" id="primaryOffcanvasLabel">Application Portal</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="offcanvas"
+                            data-bs-toggle="tooltip" data-bs-title="Close menu" aria-label="Close"></button>
+                </div>
+                <div class="offcanvas-body">
+                    <ul class="navbar-nav me-auto gap-lg-2">
+                        <?= $this->renderSection('nav_items', true) ?>
+                        <?= $this->renderSection('overflow_nav_items') ?>
+                    </ul>
+                </div>
+            </div>
+        </nav>
     </header>
-    <main class="container my-4 flex-grow-1">
-        <?= $this->include('partials/flash_messages') ?>
-        <?= $this->renderSection('content') ?>
+    <main class="flex-grow-1">
+        <div class="container pt-4">
+            <?= $this->include('partials/flash_messages') ?>
+        </div>
+        <div class="container my-4">
+            <?= $this->renderSection('content') ?>
+        </div>
     </main>
-    <footer class="bg-body border-top py-3 mt-auto">
+    <footer class="bg-body-secondary border-top py-4 mt-auto">
         <div class="container text-center text-body-secondary small">
             &copy; <?= esc(date('Y'), 'html') ?> Modular Architecture.
         </div>
     </footer>
+    <div class="toast-container position-fixed bottom-0 end-0 p-3" aria-live="polite" aria-atomic="true">
+        <div id="feedbackToast" class="toast shadow-lg border" role="status">
+            <div class="toast-header">
+                <strong class="me-auto text-body">Application Portal</strong>
+                <button type="button" class="btn-close" data-bs-dismiss="toast"
+                        data-bs-toggle="tooltip" data-bs-title="Close notification" aria-label="Close"></button>
+            </div>
+            <div id="feedbackToastBody" class="toast-body"></div>
+        </div>
+    </div>
     <script src="<?= esc(safe_url(base_url('assets/vendor/bootstrap/js/bootstrap.bundle.min.js')), 'attr') ?>"></script>
     <script <?= csp_script_nonce() ?>>
         window.getCSRFToken = function () {
@@ -2465,6 +2558,60 @@ if (! is_string($csrfTokenName) || $csrfTokenName === '') {
                 input.value = token;
             });
         };
+        const themeButton = document.querySelector('#themeToggle');
+        if (!(themeButton instanceof HTMLButtonElement)) {
+            throw new Error('Missing theme toggle button.');
+        }
+        const currentTheme = document.documentElement.dataset.bsTheme;
+        if (currentTheme !== 'light' && currentTheme !== 'dark') {
+            throw new Error('Document theme is invalid.');
+        }
+        themeButton.setAttribute('aria-pressed', String(currentTheme === 'dark'));
+        themeButton.textContent = currentTheme === 'dark' ? 'Theme: Dark' : 'Theme: Light';
+        themeButton.addEventListener('click', function () {
+            const nextTheme = document.documentElement.dataset.bsTheme === 'dark' ? 'light' : 'dark';
+            document.documentElement.dataset.bsTheme = nextTheme;
+            window.localStorage.setItem('ui-theme', nextTheme);
+            themeButton.setAttribute('aria-pressed', String(nextTheme === 'dark'));
+            themeButton.textContent = nextTheme === 'dark' ? 'Theme: Dark' : 'Theme: Light';
+        });
+        document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (element) {
+            new bootstrap.Tooltip(element);
+        });
+        document.querySelectorAll('form[data-loading-form="true"]').forEach(function (form) {
+            if (!(form instanceof HTMLFormElement)) {
+                throw new Error('Loading-state target is not a form.');
+            }
+            form.addEventListener('submit', function (event) {
+                if (!(event.submitter instanceof HTMLButtonElement)) {
+                    throw new Error('Form submission has no button submitter.');
+                }
+                const button = event.submitter;
+                const loadingLabel = button.getAttribute('data-loading-label');
+                if (loadingLabel === null || loadingLabel === '') {
+                    throw new Error('Submit button is missing its loading label.');
+                }
+                const spinner = document.createElement('span');
+                spinner.className = 'spinner-border spinner-border-sm me-2';
+                spinner.setAttribute('role', 'status');
+                spinner.setAttribute('aria-hidden', 'true');
+                button.replaceChildren(spinner, document.createTextNode(loadingLabel));
+                button.disabled = true;
+                button.setAttribute('aria-busy', 'true');
+            });
+        });
+        window.showFeedbackToast = function (message) {
+            if (typeof message !== 'string' || message === '') {
+                throw new Error('Feedback toast message must be a non-empty string.');
+            }
+            const toastBody = document.querySelector('#feedbackToastBody');
+            const toast = document.querySelector('#feedbackToast');
+            if (!(toastBody instanceof HTMLElement) || !(toast instanceof HTMLElement)) {
+                throw new Error('Feedback toast elements are missing.');
+            }
+            toastBody.textContent = message;
+            bootstrap.Toast.getOrCreateInstance(toast).show();
+        };
     </script>
     <?= $this->renderSection('scripts') ?>
 </body>
@@ -2488,13 +2635,15 @@ $errorList      = strict_flash_errors('errors');
 <?php if ($successMessage !== null) : ?>
     <div class="alert alert-success alert-dismissible fade show" role="alert">
         <?= esc($successMessage, 'html') ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"
+                data-bs-toggle="tooltip" data-bs-title="Dismiss message" aria-label="Close"></button>
     </div>
 <?php endif ?>
 <?php if ($errorMessage !== null) : ?>
     <div class="alert alert-danger alert-dismissible fade show" role="alert">
         <?= esc($errorMessage, 'html') ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"
+                data-bs-toggle="tooltip" data-bs-title="Dismiss message" aria-label="Close"></button>
     </div>
 <?php endif ?>
 <?php if ($errorList !== []) : ?>
@@ -2504,7 +2653,8 @@ $errorList      = strict_flash_errors('errors');
                 <li><?= esc($error, 'html') ?></li>
             <?php endforeach ?>
         </ul>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"
+                data-bs-toggle="tooltip" data-bs-title="Dismiss message" aria-label="Close"></button>
     </div>
 <?php endif ?>
 ```
@@ -2539,60 +2689,65 @@ use CodeIgniter\View\View;
         <a class="nav-link" href="<?= esc(safe_url(url_to('domain.record.index')), 'attr') ?>">Records</a>
     </li>
 <?= $this->endSection() ?>
+<?= $this->section('primary_action') ?>
+    <a href="<?= esc(safe_url(url_to('domain.record.new')), 'attr') ?>"
+       class="btn btn-primary px-3 py-2">Create Record</a>
+<?= $this->endSection() ?>
 <?= $this->section('content') ?>
-<div class="vstack gap-4">
-    <div class="d-flex justify-content-between align-items-center">
-        <h1 class="h3 mb-0">Domain Records</h1>
-        <a href="<?= esc(safe_url(url_to('domain.record.new')), 'attr') ?>" class="btn btn-primary">Create Record</a>
-    </div>
-    <div class="card shadow-sm border">
-        <div class="card-body p-0">
-            <?php if ($data === []) : ?>
-                <div class="p-4 text-center text-body-secondary">No domain records found.</div>
-            <?php else : ?>
-                <div class="table-responsive">
-                    <table class="table table-hover table-striped align-middle mb-0">
-                        <thead class="table-light">
-                            <tr>
-                                <th scope="col" class="ps-3">ID</th>
-                                <th scope="col">Domain Ref</th>
-                                <th scope="col">Value</th>
-                                <th scope="col">Status</th>
-                                <th scope="col" class="pe-3 text-end">Created</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($data as $record) : ?>
-                                <?php
-                                if ($record->created_at === null) {
-                                    throw new \RuntimeException('Persisted DomainEntity missing created_at.');
-                                }
-                                ?>
-                                <tr>
-                                    <td class="ps-3"><?= esc((string) $record->id, 'html') ?></td>
-                                    <td><?= esc((string) $record->domain_id, 'html') ?></td>
-                                    <td>$<?= esc($record->value, 'html') ?></td>
-                                    <td>
-                                        <?php if ($record->is_active) : ?>
-                                            <span class="badge bg-success-subtle text-success-emphasis
-                                                         border border-success-subtle">Active</span>
-                                        <?php else : ?>
-                                            <span class="badge bg-warning-subtle text-warning-emphasis
-                                                         border border-warning-subtle">Inactive</span>
-                                        <?php endif ?>
-                                    </td>
-                                    <td class="pe-3 text-end text-body-secondary small">
-                                        <?= esc($record->created_at->toLocalizedString('yyyy-MM-dd HH:mm'), 'html') ?>
-                                    </td>
-                                </tr>
-                            <?php endforeach ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif ?>
+<section aria-labelledby="recordsHeading">
+    <div class="vstack gap-4">
+        <div class="d-flex justify-content-between align-items-center">
+            <h1 class="fs-4 fw-semibold mb-0" id="recordsHeading">Domain Records</h1>
         </div>
+        <article class="card shadow-sm border" aria-labelledby="recordListHeading">
+            <div class="card-body p-0">
+                <h2 class="visually-hidden" id="recordListHeading">Domain records list</h2>
+                <?php if ($data === []) : ?>
+                    <p class="p-4 text-center text-body-secondary mb-0">No domain records found.</p>
+                <?php endif ?>
+                <div class="table-responsive<?= $data === [] ? ' d-none' : '' ?>">
+                        <table class="table table-hover table-striped align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th scope="col" class="ps-3">ID</th>
+                                    <th scope="col">Domain Ref</th>
+                                    <th scope="col">Value</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col" class="pe-3 text-end">Created</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($data as $record) : ?>
+                                    <?php
+                                    if ($record->created_at === null) {
+                                        throw new \RuntimeException('Persisted DomainEntity missing created_at.');
+                                    }
+                                    ?>
+                                    <tr>
+                                        <td class="ps-3"><?= esc((string) $record->id, 'html') ?></td>
+                                        <td><?= esc((string) $record->domain_id, 'html') ?></td>
+                                        <td>$<?= esc($record->value, 'html') ?></td>
+                                        <td>
+                                            <?php if ($record->is_active) : ?>
+                                                <span class="badge bg-success-subtle text-success-emphasis
+                                                             border border-success-subtle">Active</span>
+                                            <?php else : ?>
+                                                <span class="badge bg-warning-subtle text-warning-emphasis
+                                                             border border-warning-subtle">Inactive</span>
+                                            <?php endif ?>
+                                        </td>
+                                        <td class="pe-3 text-end text-body-secondary small">
+                                            <?= esc($record->created_at->toLocalizedString('yyyy-MM-dd HH:mm'), 'html') ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach ?>
+                            </tbody>
+                        </table>
+                </div>
+            </div>
+        </article>
     </div>
-</div>
+</section>
 <?= $this->endSection() ?>
 ```
 
@@ -2617,6 +2772,7 @@ use CodeIgniter\View\View;
  */
 $domainIdError = strict_field_error('domain_id');
 $valueError    = strict_field_error('value');
+$valueWarning  = strict_flash_string('value_warning');
 ?>
 <?= $this->extend('layouts/default') ?>
 <?= $this->section('nav_items') ?>
@@ -2624,43 +2780,75 @@ $valueError    = strict_field_error('value');
         <a class="nav-link" href="<?= esc(safe_url(url_to('domain.record.index')), 'attr') ?>">Records</a>
     </li>
 <?= $this->endSection() ?>
+<?= $this->section('primary_action') ?>
+    <a href="<?= esc(safe_url(url_to('domain.record.index')), 'attr') ?>"
+       class="btn btn-primary px-3 py-2">View Records</a>
+<?= $this->endSection() ?>
 <?= $this->section('content') ?>
-<div class="row justify-content-center">
-    <div class="col-12 col-md-8 col-lg-6">
-        <div class="card shadow-sm border">
-            <div class="card-header bg-body py-3">
-                <h1 class="h4 card-title mb-0">Create Domain Record</h1>
-            </div>
-            <div class="card-body p-4">
-                <?= form_open(safe_url(url_to('domain.record.create'))) ?>
-                <div class="form-floating mb-3">
-                    <input type="number" name="domain_id" id="domainId" placeholder="1029"
-                           class="form-control <?= $domainIdError !== null ? 'is-invalid' : '' ?>"
-                           value="<?= esc(strict_old_string('domain_id'), 'attr') ?>" required>
-                    <label for="domainId">Domain ID</label>
-                    <?php if ($domainIdError !== null) : ?>
-                        <div class="invalid-feedback"><?= esc($domainIdError, 'html') ?></div>
-                    <?php endif ?>
+<section aria-labelledby="newRecordHeading">
+    <div class="row justify-content-center">
+        <div class="col-12 col-md-8 col-lg-6">
+            <article class="card shadow-sm border">
+                <div class="card-header bg-body py-3">
+                    <h1 class="fs-4 fw-semibold card-title mb-0" id="newRecordHeading">Create Domain Record</h1>
                 </div>
-                <div class="form-floating mb-4">
-                    <input type="number" name="value" step="0.01" id="recordValue" placeholder="100.00"
-                           class="form-control <?= $valueError !== null ? 'is-invalid' : '' ?>"
-                           value="<?= esc(strict_old_string('value'), 'attr') ?>" required>
-                    <label for="recordValue">Monetary Value</label>
-                    <?php if ($valueError !== null) : ?>
-                        <div class="invalid-feedback"><?= esc($valueError, 'html') ?></div>
-                    <?php endif ?>
+                <div class="card-body p-4">
+                    <?= form_open(
+                        safe_url(url_to('domain.record.create')),
+                        ['id' => 'domainRecordForm', 'data-loading-form' => 'true']
+                    ) ?>
+                    <div class="form-floating mb-3">
+                        <input type="number" name="domain_id" id="domainId" placeholder="1029"
+                               class="form-control focus-ring <?= $domainIdError !== null
+                                   ? 'is-invalid'
+                                   : (strict_old_string('domain_id') !== '' ? 'is-valid' : '') ?>"
+                               aria-describedby="domainIdHelp<?= $domainIdError !== null ? ' domainIdError' : '' ?>"
+                               aria-invalid="<?= $domainIdError !== null ? 'true' : 'false' ?>"
+                               value="<?= esc(strict_old_string('domain_id'), 'attr') ?>" required>
+                        <label for="domainId">Domain ID</label>
+                        <div class="form-text" id="domainIdHelp">Enter a domain identifier you are authorized to use.</div>
+                        <?php if ($domainIdError !== null) : ?>
+                            <div class="invalid-feedback" id="domainIdError"><?= esc($domainIdError, 'html') ?></div>
+                        <?php elseif (strict_old_string('domain_id') !== '') : ?>
+                            <div class="valid-feedback">Domain ID passes form validation.</div>
+                        <?php endif ?>
+                    </div>
+                    <div class="form-floating mb-4">
+                        <input type="number" name="value" step="0.01" id="recordValue" placeholder="100.00"
+                               class="form-control focus-ring <?= $valueError !== null
+                                   ? 'is-invalid'
+                                   : ($valueWarning !== null
+                                       ? 'border-warning'
+                                       : (strict_old_string('value') !== '' ? 'is-valid' : '')) ?>"
+                               aria-describedby="recordValueHelp<?= $valueError !== null
+                                   ? ' recordValueError'
+                                   : ($valueWarning !== null ? ' recordValueWarning' : '') ?>"
+                               aria-invalid="<?= $valueError !== null ? 'true' : 'false' ?>"
+                               value="<?= esc(strict_old_string('value'), 'attr') ?>" required>
+                        <label for="recordValue">Monetary Value</label>
+                        <div class="form-text" id="recordValueHelp">Enter a positive amount.</div>
+                        <?php if ($valueError !== null) : ?>
+                            <div class="invalid-feedback" id="recordValueError"><?= esc($valueError, 'html') ?></div>
+                        <?php elseif ($valueWarning !== null) : ?>
+                            <div class="form-text text-warning-emphasis" id="recordValueWarning">
+                                <?= esc($valueWarning, 'html') ?>
+                            </div>
+                        <?php elseif (strict_old_string('value') !== '') : ?>
+                            <div class="valid-feedback">Value passes form validation.</div>
+                        <?php endif ?>
+                    </div>
+                    <div class="hstack gap-2 justify-content-end">
+                        <a href="<?= esc(safe_url(url_to('domain.record.index')), 'attr') ?>"
+                           class="btn btn-outline-secondary px-3 py-2">Cancel</a>
+                        <button type="submit" class="btn btn-primary px-3 py-2"
+                                data-loading-label="Saving record...">Save Record</button>
+                    </div>
+                    <?= form_close() ?>
                 </div>
-                <div class="hstack gap-2 justify-content-end">
-                    <a href="<?= esc(safe_url(url_to('domain.record.index')), 'attr') ?>"
-                       class="btn btn-outline-secondary">Cancel</a>
-                    <button type="submit" class="btn btn-primary">Save Record</button>
-                </div>
-                <?= form_close() ?>
-            </div>
+            </article>
         </div>
     </div>
-</div>
+</section>
 <?= $this->endSection() ?>
 ```
 
@@ -2676,27 +2864,65 @@ use CodeIgniter\View\View;
 /** @var View $this */
 $uploadDomainError = strict_field_error('domain_id');
 $documentError     = strict_field_error('document');
+$documentWarning   = strict_flash_string('document_warning');
 ?>
-<?= form_open_multipart(safe_url(url_to('domain.file.upload'))) ?>
-    <div class="mb-3">
-        <label for="domainIdInput" class="form-label">Domain ID</label>
-        <input class="form-control <?= $uploadDomainError !== null ? 'is-invalid' : '' ?>"
-               type="number" id="domainIdInput" name="domain_id"
-               value="<?= esc(strict_old_string('domain_id'), 'attr') ?>" required>
-        <?php if ($uploadDomainError !== null) : ?>
-            <div class="invalid-feedback"><?= esc($uploadDomainError, 'html') ?></div>
-        <?php endif ?>
-    </div>
-    <div class="mb-3">
-        <label for="domainDocument" class="form-label">Upload Document</label>
-        <input class="form-control <?= $documentError !== null ? 'is-invalid' : '' ?>"
-               type="file" id="domainDocument" name="document" required>
-        <?php if ($documentError !== null) : ?>
-            <div class="invalid-feedback"><?= esc($documentError, 'html') ?></div>
-        <?php endif ?>
-    </div>
-    <button type="submit" class="btn btn-primary">Submit Upload</button>
-<?= form_close() ?>
+<section aria-labelledby="documentUploadHeading">
+    <article class="card shadow-sm border">
+        <div class="card-header bg-body py-3">
+            <h2 class="h5 card-title mb-0" id="documentUploadHeading">Upload Document</h2>
+        </div>
+        <div class="card-body p-4">
+            <?= form_open_multipart(
+                safe_url(url_to('domain.file.upload')),
+                ['data-loading-form' => 'true']
+            ) ?>
+            <div class="mb-3">
+                <label for="domainIdInput" class="form-label">Domain ID</label>
+                <input class="form-control focus-ring <?= $uploadDomainError !== null
+                    ? 'is-invalid'
+                    : (strict_old_string('domain_id') !== '' ? 'is-valid' : '') ?>"
+                       type="number" id="domainIdInput" name="domain_id"
+                       aria-describedby="domainIdInputHelp<?= $uploadDomainError !== null
+                           ? ' domainIdInputError'
+                           : '' ?>"
+                       aria-invalid="<?= $uploadDomainError !== null ? 'true' : 'false' ?>"
+                       value="<?= esc(strict_old_string('domain_id'), 'attr') ?>" required>
+                <div class="form-text" id="domainIdInputHelp">Use a domain identifier you are authorized to access.</div>
+                <?php if ($uploadDomainError !== null) : ?>
+                    <div class="invalid-feedback" id="domainIdInputError">
+                        <?= esc($uploadDomainError, 'html') ?>
+                    </div>
+                <?php elseif (strict_old_string('domain_id') !== '') : ?>
+                    <div class="valid-feedback">Domain ID passes form validation.</div>
+                <?php endif ?>
+            </div>
+            <div class="mb-4">
+                <label for="domainDocument" class="form-label">Upload Document</label>
+                <input class="form-control focus-ring <?= $documentError !== null
+                    ? 'is-invalid'
+                    : ($documentWarning !== null ? 'border-warning' : '') ?>"
+                       type="file" id="domainDocument" name="document"
+                       aria-describedby="domainDocumentHelp<?= $documentError !== null
+                           ? ' domainDocumentError'
+                           : ($documentWarning !== null ? ' domainDocumentWarning' : '') ?>"
+                       aria-invalid="<?= $documentError !== null ? 'true' : 'false' ?>" required>
+                <div class="form-text" id="domainDocumentHelp">Choose a supported document file.</div>
+                <?php if ($documentError !== null) : ?>
+                    <div class="invalid-feedback" id="domainDocumentError"><?= esc($documentError, 'html') ?></div>
+                <?php elseif ($documentWarning !== null) : ?>
+                    <div class="form-text text-warning-emphasis" id="domainDocumentWarning">
+                        <?= esc($documentWarning, 'html') ?>
+                    </div>
+                <?php endif ?>
+            </div>
+            <div class="hstack gap-2 justify-content-end">
+                <button type="submit" class="btn btn-primary px-3 py-2"
+                        data-loading-label="Uploading document...">Submit Upload</button>
+            </div>
+            <?= form_close() ?>
+        </div>
+    </article>
+</section>
 ```
 
 ### 11. `app/Commands/DomainSyncCommand.php`
