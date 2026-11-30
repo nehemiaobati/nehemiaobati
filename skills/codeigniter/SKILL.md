@@ -49,6 +49,7 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 - **Routes (`Config/Routes.php`):** Wrap inside `$routes->group('domain', ['namespace' => 'App\Modules\[ModuleName]\Controllers'], static function (RouteCollection $routes): void { ... });`.
 - **Filters:** Every alias used by a route MUST be registered in `app/Config/Filters.php`. This blueprint uses both `auth` and `throttle`; it MUST provide an `AuthFilter` implementation and register both aliases, in addition to globally registering `csrf`.
 - **Helpers:** Global helper autoloading in `app/Config/Autoload.php` is **FORBIDDEN**. Declare per-controller (or in `BaseController::$helpers` for core shared helpers) using CI4 `FileLocator` syntax: `protected $helpers = ['strict_view', 'form'];` (plus `'App\Modules\[ModuleName]\domain'` when the module provides a `Helpers/domain_helper.php`; specifying `Helpers\` inside the helper name is **FORBIDDEN**).
+- **Tenant Boundary:** Every authenticated request MUST resolve its tenant/account identifier from trusted, validated authentication context; request parameters, form fields, headers, and filenames MUST NOT select the tenant. The examples use one user per tenant, so the positive authenticated `userId` is the tenant key and is stored as `owner_id`. Systems where several users share a tenant MUST resolve a separate authorized `tenantId` and scope every tenant-owned record, relationship, cache key, job, and storage root by that ID; actor `userId` remains a separate ownership check.
 
 ---
 
@@ -59,7 +60,8 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 - **MUST** extend `CodeIgniter\Controller` or `App\Controllers\BaseController` and declare explicit native return types: `string|ResponseInterface` for HTML view/redirect actions and `ResponseInterface` for redirect, JSON, and file download actions (`DownloadResponse` and `RedirectResponse` implement `ResponseInterface`).
 - **MUST** resolve Services in `__construct()` via `service(...)` paired with an explicit `instanceof` assertion (throwing `RuntimeException` on mismatch). Accessing `$this->request`, `$this->response`, or `session()` inside `__construct()` is **FORBIDDEN** (request context is injected later via `initController()`).
 - **MUST** validate all HTTP input (POST/PUT/PATCH bodies, JSON payloads via `getJSON()`, query parameters, route parameters, and required headers) via the Validation service. Controllers MUST assert `$this->validator !== null` (throwing `RuntimeException` if null) and retrieve validated input ONLY via `$this->validator->getValidated()` with explicit type checks (`getPost()`, `getGet()`, and `getJSON()` without prior validation are **FORBIDDEN**). Route parameters MUST be validated explicitly (e.g., `$domainId <= 0` MUST fail with HTTP `400`).
-- **MUST** validate authenticated actor identity from `session()` strictly (`is_int($raw)` or `is_string($raw) && ctype_digit($raw)` with value `> 0`); unauthenticated requests MUST fail deterministically with HTTP `401 Unauthorized` (or explicit redirect to the named login route for browser flows).
+- **MUST** validate authenticated actor identity from `session()` strictly (`is_int($raw)` or `is_string($raw) && ctype_digit($raw)` with value `> 0`); resolve the tenant/account key from that trusted identity or an authorized membership lookup, never from client input. Unauthenticated requests MUST fail deterministically with HTTP `401 Unauthorized` (or explicit redirect to the named login route for browser flows).
+- **Tenant Isolation:** Every tenant-owned read, write, update, delete, export, and download MUST constrain the query by the resolved tenant ID; authorization MUST be enforced in the persistence/service operation, not only in the Controller or View. Cross-tenant IDs MUST NOT disclose whether another tenant's record exists.
 - **MUST** declare `string|ResponseInterface` for HTML view actions or `ResponseInterface` for redirect, JSON, and file download actions, passing pre-formatted view payloads (`<= 5` lines of view logic) and all 7 SEO metadata keys to every HTML view: `pageTitle`, `metaDescription`, `metaKeywords`, `canonicalUrl`, `robotsTag` (`index, follow` for public pages; `noindex, follow` for private/authenticated pages), `metaImage`, and `schemaJson` (`array|null`). Data-rendering views MUST additionally receive `'data'`.
 - **FORBIDDEN:** DB queries/Query Builder, `new` Model/DB instantiation, business logic, direct filesystem operations (`is_file()`, `unlink()`, `mkdir()`), inline HTML, `redirect()->back()`, and leaking raw `$e->getMessage()` in HTTP or flash responses.
 
@@ -67,13 +69,13 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 
 - **MUST** house 100% of business rules, external APIs, persistence workflows, transactions, and filesystem/storage operations.
 - **MUST** inject Models/sub-services via `__construct()`, declare all properties with explicit visibility (`private`/`protected`) and native types at class top (dynamic properties **FORBIDDEN**), and obtain DB connections via `$this->domainModel->db` asserted as `instanceof BaseConnection` (or constructor-injected `BaseConnection`). Calling `\Config\Database::connect()` or instantiating `new` Models inside methods or loops is **FORBIDDEN**.
-- **MUST** wrap multi-write mutations in deterministic transactions (Section 4.9) and return `Entity`, `array<int, Entity>`, typed DTOs, typed scalars, or `void`. On failure, Services MUST throw typed domain or runtime exceptions (returning error arrays such as `['status' => 'error', ...]` is **FORBIDDEN**).
+- **MUST** wrap multi-write mutations in deterministic transactions (Section 4.9), require tenant scope for tenant-owned operations, and return `Entity`, `array<int, Entity>`, typed DTOs, typed scalars, or `void`. On failure, Services MUST throw typed domain or runtime exceptions (returning error arrays such as `['status' => 'error', ...]` is **FORBIDDEN**).
 - **FORBIDDEN:** Superglobals (`$_POST`, `$_GET`, `$_FILES`, `$_SERVER`, `$_COOKIE`, `$_REQUEST`, `$_ENV`), `session()`, `RequestInterface`, `ResponseInterface`, HTTP redirects, and session flash data.
 - **Topology:** Strictly vertical (`Controller -> MainService -> Model` or `Controller -> OrchestratorService -> SubService -> Model`). Triangular ping-pong (Controller calling both MainService and its internal SubService) is **FORBIDDEN**; MainService MUST act as Facade. Same-tier Brother-Services (`ModuleAService` <-> `ModuleBService`) MUST NOT call each other directly (route cross-module orchestration through `OrchestratorService`).
 
 ### 3.3 Models (`Models/`)
 
-- **MUST** extend `CodeIgniter\Model` and define `$table`, `$primaryKey`, `$returnType = DomainEntity::class`, `$allowedFields` (**FORBIDDEN** to omit), `$useTimestamps = true`, `$dateFormat = 'datetime'`, `$createdField`, `$updatedField`, and `$deletedField`. Stateful tables MUST set `$useSoftDeletes = true`; immutable append-only audit/log tables MUST set `$useSoftDeletes = false` and omit `deleted_at`.
+- **MUST** extend `CodeIgniter\Model` and define `$table`, `$primaryKey`, `$returnType = DomainEntity::class`, `$allowedFields` (**FORBIDDEN** to omit), `$useTimestamps = true`, `$dateFormat = 'datetime'`, `$createdField`, `$updatedField`, and `$deletedField`. Tenant-owned tables MUST store their tenant/account key; tenant-owned Model reads and writes MUST be reachable only through Service operations that apply the trusted tenant scope to each query. Controllers and Views MUST NOT invoke Models directly. Stateful tables MUST set `$useSoftDeletes = true`; immutable append-only audit/log tables MUST set `$useSoftDeletes = false` and omit `deleted_at`.
 - **CI4 Inheritance Exemption:** Overridden untyped properties inherited from `CodeIgniter\Model` (`$table`, `$primaryKey`, `$returnType`, `$allowedFields`, `$useTimestamps`, `$dateFormat`, `$createdField`, `$updatedField`, `$deletedField`, `$useSoftDeletes`, `$useAutoIncrement`) MUST NOT declare native PHP types (which trigger a PHP Fatal Error against CI4's untyped parent declarations) and MUST instead carry `@var` PHPDoc annotations with descriptions.
 - **FORBIDDEN:** Model-level `$casts` (conflicts with Entity casts), business workflows, direct invocation from Views or Controllers, and importing dev-only `Faker\Generator` into production Models (test factories belong under `tests/_support/`).
 
@@ -105,6 +107,8 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 - **4.4 Integrity:** Explicit `'null' => false` (`NOT NULL`) on all columns unless explicit nullable semantics are required; `UNIQUE` constraints via `addUniqueKey()`; explicit `addForeignKey($field, $table, $targetField, $onUpdate, $onDelete)` specifying both `ON UPDATE` (`CASCADE` or `RESTRICT`) and `ON DELETE` (`RESTRICT` or `CASCADE`; orphan records **FORBIDDEN**).
 - **4.5 Indexes:** `addKey` is **REQUIRED** on FKs (`[entity]_id`), multi-state status columns (`status` with >= 3 distinct states), composite filter keys (e.g., `['domain_id', 'is_active']`), and temporal sort/range columns (`created_at`). `addUniqueKey` is **REQUIRED** on unique lookup columns (`email`, `slug`, `hash`). Composite keys MUST be ordered: highest selectivity -> equality -> range/sort. Single-column low-selectivity boolean indexes (e.g., standalone `addKey('is_active')`) and volatile per-request indexes (`last_seen_at`) are **FORBIDDEN**.
 - **4.6 Naming:** `snake_case` tables and columns (`camelCase` and `kebab-case` **FORBIDDEN**); plural table names; pivot tables named as alphabetical singular nouns (`domain_user`); PK `id`; FK `[parent]_id`; booleans prefixed `is_`/`has_`/`must_`; timestamps suffixed `*_at`.
+- **4.6.1 Tenancy:** Every tenant-owned row MUST include a non-null tenant/account key (`tenant_id`, or `owner_id` only when one user is exactly one tenant). A local tenant/account table MUST be referenced by an FK; an external identity-provider ID MUST be validated through the trusted authentication boundary and documented as external. Tenant-leading indexes are REQUIRED for tenant-scoped filters. Unique business keys MUST be unique per tenant using composite unique keys; global uniqueness MUST be explicit and justified. Shared reference catalogs MUST be explicitly identified as global. Cross-tenant relationships MUST be rejected in the Service before writes.
+- **Reference Scope:** This example uses the validated session `user_id` as the external account/tenant key in `owner_id`; it has no local users table. Applications with a local account table MUST add the matching FK. The `domains` table is a globally shared reference catalog, and its `slug` is intentionally globally unique.
 - **4.7 Lifecycle/Soft Deletes:** Raw SQL `DELETE` on core entities is **FORBIDDEN**. Stateful tables MUST include `created_at DATETIME NOT NULL`, `updated_at DATETIME NULL`, and `deleted_at DATETIME NULL` (`NULL` = active). Immutable audit/log tables MUST omit `updated_at` and `deleted_at` and set `$useSoftDeletes = false`.
 - **4.8 Querying:** `SELECT *` is **FORBIDDEN**—all queries (including Model `find()`, `first()`, `findAll()`, and `paginate()`) MUST specify explicit columns via `->select(...)` prior to execution. Raw `$db->query()` is **FORBIDDEN** except for multi-CTE or window-function aggregate reports that Query Builder cannot express; such queries MUST use parameterized bindings and carry an inline `@rationale` PHPDoc comment explaining why Query Builder cannot express them.
 - **4.9 Transactions:** Multi-write mutations (> 1 DB write) MUST use deterministic manual transactions (`$db->transBegin()`, `$db->transCommit()`, and `if ($db->transDepth > 0) { $db->transRollback(); }` inside `catch (\Throwable $e)`), verifying the boolean return values of `transBegin()` and `transCommit()` (throwing `RuntimeException` on `false`), logging `'critical'`, and rethrowing `$e`. Using `transException(true)->transStart()` / `transComplete()` is **FORBIDDEN** due to sticky `transException` state across shared connections.
@@ -140,7 +144,7 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 - **7.1 CSRF:** Protection MUST be enabled and registered globally in `app/Config/Filters.php` (`$globals['before']` includes `csrf`). `app/Config/Security.php` MUST set `$redirect = false` so invalid tokens fail with an explicit error instead of CI4's production Referer-based redirect. Forms MUST use `form_open()` or `form_open_multipart()` (duplicate `csrf_field()` **FORBIDDEN**). All JSON responses MUST include `csrf_token`. Layout `<meta name="csrf-token">` and `<meta name="csrf-header">` tags are **REQUIRED**; client JavaScript MUST throw an `Error` if the CSRF `<meta>` element or token string is missing or invalid.
 - **7.2 Validation:** Validate all input strictly; assert `$this->validator !== null`; retrieve exclusively via `$this->validator->getValidated()`.
 - **7.3 Secrets:** Store secrets ONLY in `.env` (`.gitignore`d); read ONLY via `strict_env('KEY')` asserting `is_string($val) && $val !== ''` and throwing `RuntimeException` when unset (`env('KEY', 'default')` and hardcoded secrets are **FORBIDDEN**). `service('settings')` MUST NOT be used unless `codeigniter4/settings` is installed and its return value is verified via `instanceof`.
-- **7.4 Throttling:** Apply `App\Filters\ThrottleFilter` (`throttle` alias in `app/Config/Filters.php`), e.g., `'filter' => 'throttle:5,60'`, to auth, payment, and heavy endpoints. Filter arguments MUST be validated as positive digit strings (`ctype_digit` and `> 0`, throwing `InvalidArgumentException`). Throttled requests MUST deterministically return HTTP `429 Too Many Requests` (`ResponseInterface`) with a `Retry-After` header (JSON envelope for AJAX/`Accept: application/json`, explicit `429` error body for browser requests; `redirect()->back()` is **FORBIDDEN**).
+- **7.4 Throttling:** Apply `App\Filters\ThrottleFilter` (`throttle` alias in `app/Config/Filters.php`), e.g., `'filter' => 'throttle:5,60'`, to auth, payment, and heavy endpoints. Tenant-specific limits MUST include the trusted tenant/account ID in the throttle key; global IP limits MUST be explicitly documented. Filter arguments MUST be validated as positive digit strings (`ctype_digit` and `> 0`, throwing `InvalidArgumentException`). Throttled requests MUST deterministically return HTTP `429 Too Many Requests` (`ResponseInterface`) with a `Retry-After` header (JSON envelope for AJAX/`Accept: application/json`, explicit `429` error body for browser requests; `redirect()->back()` is **FORBIDDEN**).
 - **7.5 XSS & URL Safety:** Escape ALL dynamic scalar values, URLs, tokens, and dates via `esc($v, 'html'|'attr'|'js')`. Dynamic URLs rendered into `href` or `src` attributes MUST be validated for safe schemes (`http`, `https`, or relative `/`, rejecting `//`, `javascript:`, `data:`, and `vbscript:`) BEFORE `esc($url, 'attr')`. Exempt ONLY structural helpers: `form_open()`, `form_open_multipart()`, `form_close()`, `$this->include()`, `$this->renderSection()`, `csp_script_nonce()`, `csp_style_nonce()`, and `json_encode($schemaJson, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)` inside `<script type="application/ld+json">` (`JSON_HEX_TAG` prevents `</script>` breakout XSS).
 
 ---
@@ -148,7 +152,7 @@ Create ONLY directories containing files, EXCEPT `Config/Routes.php` and `Config
 ## Part 8: Native File Handling, Storage & Streaming
 
 - **Prohibited:** `$_FILES`, `header()`, `file_get_contents()`, `readfile()`.
-- **8.1 Private Storage:** `WRITEPATH . 'uploads/[ModuleName]/'` MUST hold durable user documents and MUST remain outside `FCPATH`; `WRITEPATH . 'tmp/'` MUST hold only request-scoped temporary files. Persistent binary data in session and user documents under `public/` are **FORBIDDEN**. Storage MUST use only native CI4/PHP local file handling; cloud services, external object stores, and storage adapters are **FORBIDDEN**. Services MUST move validated uploads with CI4's `UploadedFile::move()` into a generated, MIME-derived filename under the private directory and persist only the relative storage path, validated MIME type, and canonical extension in the record's DB `metadata` within a transaction. If persistence fails after the move, Services MUST roll back the transaction and explicitly `unlink()` the stored file; cleanup failure MUST be logged as `'critical'` and thrown as `RuntimeException`. Downloads MUST authorize the actor before resolving the stored relative path and MUST use CI4's `DownloadResponse` to stream the existing private file. Durable downloads MUST NOT be deleted after sending. Stored paths MUST be constrained to the module's private storage root; paths from request input MUST NOT be used.
+- **8.1 Private Storage:** `WRITEPATH . 'uploads/[ModuleName]/[userId]/'` MUST hold durable user documents and MUST remain outside `FCPATH`; `WRITEPATH . 'tmp/'` MUST hold only request-scoped temporary files. The path's `userId` MUST come from the authenticated identity, never request input. For shared-tenant applications, storage MUST instead be scoped to the authorized tenant and, where user-private documents are required, the authenticated user (for example `WRITEPATH . 'uploads/[ModuleName]/[tenantId]/[userId]/'`). Persistent binary data in session and user documents under `public/` are **FORBIDDEN**. Storage MUST use only native CI4/PHP local file handling; cloud services, external object stores, and storage adapters are **FORBIDDEN**. Services MUST move validated uploads with CI4's `UploadedFile::move()` into a generated, MIME-derived filename under the private directory and persist only the relative storage path, validated MIME type, and canonical extension in the record's DB `metadata` within a transaction. If persistence fails after the move, Services MUST roll back the transaction and explicitly `unlink()` the stored file; cleanup failure MUST be logged as `'critical'` and thrown as `RuntimeException`. Downloads MUST authorize the actor and tenant before resolving the stored relative path and MUST use CI4's `DownloadResponse` to stream the existing private file. Durable downloads MUST NOT be deleted after sending. Stored paths MUST be constrained to the resolved user's private storage root; paths from request input MUST NOT be used.
 - **8.2–8.4 Uploads:** Narrow `$this->request instanceof IncomingRequest` in the Controller; retrieve single uploads via `$this->request->getFile('key')` and multiple uploads via `getFileMultiple('key')`. Validate in Controller (`uploaded`, `max_size`, `mime_in`, `ext_in`; and `is_image`, `max_dims` exclusively on image-only endpoints). In the Service, assert `$file instanceof UploadedFile && $file->isValid() && ! $file->hasMoved()` (throwing `RuntimeException` with `$file->getErrorString()`, cleaning up prior files in multi-file loops), inspect bytes via `$file->getMimeType()` against an explicit allowlist (client extension or headers MUST NOT be trusted), generate `$file->getRandomName()` (`getClientName()` is **FORBIDDEN** for storage paths), and assert `$file->move($dir, $name) === true`.
 - **8.5 Downloads:** Controllers MUST delegate authorization and private-path resolution to the Service (`DocumentDownload` DTO), then return CI4's `DownloadResponse` for the durable private file. CI4 `DownloadResponse` sets MIME, `Content-Length`, `Content-Disposition`, and `Content-Transfer-Encoding: binary`, and emits file contents in 1 MiB chunks; it does not use HTTP `Transfer-Encoding: chunked`. Download endpoints MUST sit behind `auth` routes and enforce actor ownership/permissions and record status (`401` unauthenticated, `403` unauthorized, `404` missing record/asset) before streaming. Tests MUST verify the streamed bytes and MUST verify the durable file remains available after the response is sent.
 - **8.6 Upload Views:** MUST use `form_open_multipart(url_to(...))` (raw `<form enctype=...>` **FORBIDDEN**) with Bootstrap 5.3 `.is-invalid`/`.invalid-feedback` bindings.
@@ -244,7 +248,7 @@ $pager->setSurroundCount(2);
 
 ## Part 12: Tooling, CLI & Publisher
 
-- **Spark Commands:** Extend `CodeIgniter\CLI\BaseCommand` in `app/Commands/` or module `Commands/`, defining `$group`, `$name`, `$description`, `$usage`, `$arguments`, `$options` (untyped per CI4 parent exemption, with `@var` PHPDoc), and `run(array $params): int` catching `\Throwable` and returning `\EXIT_SUCCESS` or `\EXIT_ERROR`.
+- **Spark Commands:** Extend `CodeIgniter\CLI\BaseCommand` in `app/Commands/` or module `Commands/`, defining `$group`, `$name`, `$description`, `$usage`, `$arguments`, `$options` (untyped per CI4 parent exemption, with `@var` PHPDoc), and `run(array $params): int` catching `\Throwable` and returning `\EXIT_SUCCESS` or `\EXIT_ERROR`. Tenant jobs MUST receive or resolve an explicit tenant scope; cross-tenant processing MUST be limited to documented, privileged system-wide commands and MUST apply each tenant's isolation and logging rules.
 - **Prompts & Signals:** Use `CLI::prompt()` / `CLI::promptByKey()` with validation callbacks. Daemons MUST use `CodeIgniter\CLI\SignalTrait`, invoke `$this->registerSignals()`, loop on `while (! $this->shouldTerminate())`, and call `$this->unregisterSignals()` inside `finally` for deterministic `SIGINT`/`SIGTERM` cleanup.
 - **Assets (`Publisher`):** Deploy vendor assets to `public/assets/vendor/` via `CodeIgniter\Publisher\Publisher`. Manual `public/` copy-paste and runtime external CDN links in layouts are **FORBIDDEN**.
 - **Static Analysis Configuration:** `phpstan.neon.dist` MUST set level 8 and include `vendor/phpstan/phpstan-strict-rules/rules.neon`; bootstrap `vendor/autoload.php` and a root `phpstan-bootstrap.php` defining `APPPATH`, `APP_NAMESPACE`, `WRITEPATH`, `EXIT_SUCCESS`, and `EXIT_ERROR` for analysis. Scan CI4 `system/Common.php`, CI4 helper definitions, and authored helpers; analyze all authored pure-PHP files and exclude mixed PHP/HTML views and pager templates from PHPStan. Those templates MUST receive `php -l` and the dedicated template-pattern check instead. Run `phpstan analyse --no-progress`, `phpcs --standard=PSR12` on authored pure-PHP paths, and `phpunit --no-coverage`.
@@ -501,7 +505,20 @@ class ThrottleFilter implements FilterInterface
             throw new RuntimeException('Request URI is not a SiteURI.');
         }
 
-        $key = 'throttle_' . hash('sha256', $request->getIPAddress() . '|' . $uri->getRoutePath());
+        // This reference example maps one authenticated user to one tenant.
+        $rawTenantId = session('user_id');
+        if (is_int($rawTenantId) && $rawTenantId > 0) {
+            $tenantId = $rawTenantId;
+        } elseif (is_string($rawTenantId) && ctype_digit($rawTenantId) && (int) $rawTenantId > 0) {
+            $tenantId = (int) $rawTenantId;
+        } else {
+            throw new RuntimeException('Authenticated tenant scope is unavailable to ThrottleFilter.');
+        }
+
+        $key = 'throttle_' . hash(
+            'sha256',
+            $tenantId . '|' . $request->getIPAddress() . '|' . $uri->getRoutePath()
+        );
         if ($throttler->check($key, $capacity, $seconds, 1) === false) {
             $response = service('response');
             if (! $response instanceof ResponseInterface) {
@@ -811,7 +828,7 @@ class CreateDomainsTable extends Migration
             ],
         ]);
         $this->forge->addKey('id', true);
-        $this->forge->addUniqueKey('slug');
+        $this->forge->addUniqueKey('slug'); // Globally shared reference catalog.
         $this->forge->createTable('domains', true, [
             'ENGINE'        => 'InnoDB',
             'CHARACTER SET' => 'utf8mb4',
@@ -905,9 +922,8 @@ class CreateDomainTable extends Migration
         ]);
         $this->forge->addKey('id', true);
         $this->forge->addKey('domain_id');
-        $this->forge->addKey('owner_id');
         $this->forge->addKey(['domain_id', 'is_active']);
-        $this->forge->addKey(['domain_id', 'owner_id']);
+        $this->forge->addKey(['owner_id', 'domain_id']);
         $this->forge->addKey('created_at');
         $this->forge->addForeignKey('domain_id', 'domains', 'id', 'CASCADE', 'RESTRICT');
         $this->forge->createTable('domain_records', true, [
@@ -1373,14 +1389,20 @@ class DomainService
      * Persists a new DomainEntity inside an explicit database transaction.
      *
      * @param DomainEntity $entity Validated entity to persist.
+     * @param int          $tenantId Authenticated tenant/account identifier.
      *
      * @return DomainEntity
      *
+     * @throws InvalidArgumentException When tenant scope or domain identifiers are invalid.
      * @throws RuntimeException When insertion, retrieval, or commit fails.
      * @throws Throwable        When an unexpected persistence error occurs.
      */
-    public function createRecord(DomainEntity $entity): DomainEntity
+    public function createRecord(DomainEntity $entity, int $tenantId): DomainEntity
     {
+        if ($tenantId <= 0 || $entity->owner_id !== $tenantId || $entity->domain_id <= 0) {
+            throw new InvalidArgumentException('Tenant scope or domain identifier is invalid.');
+        }
+
         $db = $this->requireConnection();
         if (! $db->transBegin()) {
             throw new RuntimeException('Failed to begin database transaction.');
@@ -1395,6 +1417,7 @@ class DomainService
             /** @var DomainEntity|null $savedEntity */
             $savedEntity = $this->domainModel
                 ->select('id, domain_id, owner_id, value, is_active, metadata, created_at, updated_at, deleted_at')
+                ->where('owner_id', $tenantId)
                 ->find($insertedId);
             if (! $savedEntity instanceof DomainEntity) {
                 throw new RuntimeException('Failed to retrieve newly created domain entity.');
@@ -1446,7 +1469,7 @@ class DomainService
      * @return string Relative path within the private WRITEPATH upload directory.
      *
      * @throws DomainNotFoundException      When the target record does not exist.
-     * @throws DomainAuthorizationException When the actor does not own the record.
+     * @throws DomainAuthorizationException When the actor is not authorized for the record.
      * @throws RuntimeException             When file validation, private move, transaction, or cleanup fails.
      * @throws Throwable                    When an unexpected processing error occurs.
      */
@@ -1469,21 +1492,18 @@ class DomainService
         $record = $this->domainModel
             ->select('id, domain_id, owner_id, is_active, metadata')
             ->where('domain_id', $domainId)
+            ->where('owner_id', $actorId)
             ->first();
         if (! $record instanceof DomainEntity) {
             throw new DomainNotFoundException('Target domain record not found.');
         }
-        if ($record->owner_id !== $actorId) {
-            throw new DomainAuthorizationException('Actor is not authorized to upload for this record.');
-        }
-
         $metadata = $record->metadata;
         if ($metadata === null) {
             $metadata = [];
         }
 
         $db = $this->requireConnection();
-        $dir = WRITEPATH . 'uploads/domain/' . $domainId . '/';
+        $dir = WRITEPATH . 'uploads/domain/' . $actorId . '/';
         $this->ensureDirectory($dir);
 
         $randomName = $file->getRandomName();
@@ -1493,7 +1513,7 @@ class DomainService
         }
         $secureName  = $randomStem . '.' . $extension;
         $storedPath  = $dir . $secureName;
-        $relativePath = 'uploads/domain/' . $domainId . '/' . $secureName;
+        $relativePath = 'uploads/domain/' . $actorId . '/' . $secureName;
 
         if ($file->move($dir, $secureName) !== true) {
             throw new RuntimeException('Failed to move uploaded file into private storage.');
@@ -1562,7 +1582,7 @@ class DomainService
      * @return DocumentDownload
      *
      * @throws DomainNotFoundException      When the record or document metadata is missing.
-     * @throws DomainAuthorizationException When the record is inactive or owned by another actor.
+     * @throws DomainAuthorizationException When the record is inactive.
      * @throws RuntimeException             When stored metadata or its private path is invalid.
      */
     public function prepareAuthorizedDownload(int $domainId, int $actorId): DocumentDownload
@@ -1571,11 +1591,12 @@ class DomainService
         $record = $this->domainModel
             ->select('id, domain_id, owner_id, is_active, metadata')
             ->where('domain_id', $domainId)
+            ->where('owner_id', $actorId)
             ->first();
         if (! $record instanceof DomainEntity) {
             throw new DomainNotFoundException('Domain record does not exist.');
         }
-        if ($record->owner_id !== $actorId || ! $record->is_active) {
+        if (! $record->is_active) {
             throw new DomainAuthorizationException('Actor unauthorized or record inactive.');
         }
 
@@ -1597,7 +1618,7 @@ class DomainService
             throw new RuntimeException('Stored document MIME type and extension are inconsistent.');
         }
 
-        $expectedPrefix = 'uploads/domain/' . $domainId . '/';
+        $expectedPrefix = 'uploads/domain/' . $actorId . '/';
         if (
             ! str_starts_with($meta['storage_path'], $expectedPrefix)
             || str_contains($meta['storage_path'], '..')
@@ -1606,7 +1627,7 @@ class DomainService
             throw new RuntimeException('Stored document path escapes its private storage directory.');
         }
 
-        $storageRoot = realpath(WRITEPATH . 'uploads/domain');
+        $storageRoot = realpath(WRITEPATH . 'uploads/domain/' . $actorId);
         $filePath    = realpath(WRITEPATH . $meta['storage_path']);
         if (
             $storageRoot === false
@@ -1633,7 +1654,7 @@ class DomainService
     {
         /** @var array<int, DomainEntity> $pending */
         $pending = $this->domainModel
-            ->select('id, domain_id, is_active')
+            ->select('id, domain_id, owner_id, is_active')
             ->where('is_active', 0)
             ->findAll();
 
@@ -1647,19 +1668,29 @@ class DomainService
         }
 
         try {
-            $count = 0;
+            $count     = 0;
+            $tenantIds = [];
             foreach ($pending as $record) {
-                if (! $this->domainModel->update($record->id, ['is_active' => 1])) {
+                if (
+                    ! $this->domainModel
+                        ->where('owner_id', $record->owner_id)
+                        ->update($record->id, ['is_active' => 1])
+                ) {
                     throw new RuntimeException('Failed to activate domain record ID: ' . $record->id);
                 }
                 $count++;
+                $tenantIds[$record->owner_id] = $record->owner_id;
             }
 
             if (! $db->transCommit()) {
                 throw new RuntimeException('Failed to commit sync transaction.');
             }
 
-            log_message('info', 'DomainService::syncRecords activated records', ['count' => $count]);
+            log_message('info', 'DomainService::syncRecords activated records', [
+                'count'       => $count,
+                'tenant_ids'  => array_values($tenantIds),
+                'system_wide' => true,
+            ]);
 
             return $count;
         } catch (Throwable $e) {
@@ -1880,7 +1911,7 @@ class DomainController extends BaseController
                 'value'     => $valid['value'],
                 'is_active' => false,
                 'metadata'  => ['source' => 'web_admin'],
-            ]));
+            ]), $actorId);
 
             return redirect()->to(url_to('domain.record.index'))
                 ->with('success', 'Record created successfully.');
@@ -2910,6 +2941,71 @@ class DomainControllerTest extends CIUnitTestCase
     }
 
     /**
+     * Verifies list queries return only the authenticated tenant's rows.
+     *
+     * @return void
+     *
+     * @throws RuntimeException When tenant fixtures or DomainService cannot be resolved.
+     */
+    public function testRecordListingIsScopedToAuthenticatedTenant(): void
+    {
+        $domainsModel = model(DomainsModel::class);
+        $domainId = $domainsModel->insert(['slug' => 'tenant-scope-domain'], true);
+        if (! is_int($domainId)) {
+            throw new RuntimeException('Failed to insert tenant-scope domain fixture.');
+        }
+
+        $domainModel = model(DomainModel::class);
+        foreach ([10, 99] as $ownerId) {
+            $recordId = $domainModel->insert([
+                'domain_id' => $domainId,
+                'owner_id'  => $ownerId,
+                'value'     => '1.00',
+                'is_active' => 1,
+                'metadata'  => null,
+            ], true);
+            if (! is_int($recordId)) {
+                throw new RuntimeException('Failed to insert tenant-scope record fixture.');
+            }
+        }
+
+        $service = service('domainService');
+        if (! $service instanceof DomainService) {
+            throw new RuntimeException('DomainService is unavailable.');
+        }
+
+        $records = $service->getAllRecords(10);
+        self::assertCount(1, $records);
+        self::assertSame(10, $records[0]->owner_id);
+    }
+
+    /**
+     * Verifies a record cannot be created for a tenant other than the supplied trusted scope.
+     *
+     * @return void
+     *
+     * @throws RuntimeException When DomainService cannot be resolved.
+     */
+    public function testCreateRejectsMismatchedTenantScope(): void
+    {
+        $service = service('domainService');
+        if (! $service instanceof DomainService) {
+            throw new RuntimeException('DomainService is unavailable.');
+        }
+
+        $entity = new DomainEntity([
+            'domain_id' => 1,
+            'owner_id'  => 10,
+            'value'     => '1.00',
+            'is_active' => true,
+            'metadata'  => null,
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $service->createRecord($entity, 99);
+    }
+
+    /**
      * Verifies valid record creation persists data and redirects deterministically.
      *
      * @return void
@@ -2971,13 +3067,13 @@ class DomainControllerTest extends CIUnitTestCase
     }
 
     /**
-     * Verifies unauthorized download fails deterministically with HTTP 403.
+     * Verifies another tenant cannot discover the record or its existence.
      *
      * @return void
      *
      * @throws RuntimeException When DomainsModel or fixture insertion fails.
      */
-    public function testDownloadDeniesUnauthorizedActorWith403(): void
+    public function testDownloadDoesNotDiscloseRecordToOtherTenant(): void
     {
         $domainsModel = model(DomainsModel::class);
         $domainId = $domainsModel->insert(['slug' => 'restricted-domain'], true);
@@ -2992,7 +3088,7 @@ class DomainControllerTest extends CIUnitTestCase
         $response = $this->withSession(['user_id' => 99])->get(
             $this->routePath('domain.file.download', $domainId)
         );
-        $response->assertStatus(403);
+        $response->assertStatus(404);
     }
 
     /**
@@ -3032,7 +3128,7 @@ class DomainControllerTest extends CIUnitTestCase
         $contents   = "%PDF-1.4\nprivate-document-fixture\n";
         $fixturePath = WRITEPATH . 'tmp/document-upload-fixture.pdf';
         $filename    = '0123456789abcdef0123456789abcdef.pdf';
-        $storageDir  = WRITEPATH . 'uploads/domain/' . $domainId . '/';
+        $storageDir  = WRITEPATH . 'uploads/domain/10/';
         $storedPath  = $storageDir . $filename;
 
         try {
@@ -3065,7 +3161,7 @@ class DomainControllerTest extends CIUnitTestCase
                 });
 
             $relativePath = $service->processUploadedDocument($file, $domainId, 10);
-            self::assertSame('uploads/domain/' . $domainId . '/' . $filename, $relativePath);
+            self::assertSame('uploads/domain/10/' . $filename, $relativePath);
             self::assertFileExists($storedPath);
 
             $download = $service->prepareAuthorizedDownload($domainId, 10);
@@ -3144,6 +3240,9 @@ class DomainControllerTest extends CIUnitTestCase
 
         $limited = $this->withSession(['user_id' => 10])->get($path);
         $limited->assertStatus(429);
+
+        $otherTenant = $this->withSession(['user_id' => 99])->get($path);
+        $otherTenant->assertStatus(404);
     }
 
     /**
@@ -3184,7 +3283,7 @@ class DomainControllerTest extends CIUnitTestCase
     {
         $domainId   = random_int(100_000_000, 999_999_999);
         $filename   = 'fedcba9876543210fedcba9876543210.pdf';
-        $storageDir = WRITEPATH . 'uploads/domain/' . $domainId . '/';
+        $storageDir = WRITEPATH . 'uploads/domain/10/';
         $storedPath = $storageDir . $filename;
         $contents   = 'failure-fixture';
 
