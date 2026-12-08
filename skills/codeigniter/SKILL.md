@@ -22,10 +22,10 @@
 ## Part 1: Core Meta-Rules
 
 - **Universal Scope:** This standard SHALL apply unconditionally to EVERY file, class, trait, helper, entity, view, pager, command, filter, migration, seeder, config, cell, decorator, and test. Zero exceptions.
-- **Project-Agnostic:** Specifications and reference examples MUST use generic placeholders (`DomainController`, `DomainService`, `DomainEntity`, `DomainModel`, `domain_id`, `[ModuleName]`).
+- **Project-Agnostic:** Specifications and reference examples MUST use generic placeholders (`DomainController`, `DomainService`, `DomainEntity`, `DomainModel`, `domain_id`, `[ModuleName]`, `[BrandName]`).
 - **Deterministic Language (RFC 2119):** Normative requirements MUST use ONLY `MUST`, `MUST NOT`, `REQUIRED`, `SHALL`, `SHALL NOT`, and `FORBIDDEN`. Every other modal or advisory formulation is non-normative and **FORBIDDEN**.
 - **Zero Fallbacks & Zero Suppression:** Unvalidated defaults, null-coalescing chains (`??`) masking missing keys or dependencies, `env('KEY', 'default')`, `old('field', '')`, blind casts (`(int)`, `(string)`, `(float)`, `(bool)`, `(array)`) on `mixed` or `array|string|null`, `Referer`-dependent `redirect()->back()`, unchecked `service()` / `model()` / `session()` / `$this->validator` / `$file->move()` / `$db->transCommit()`, silent exception swallows, PHP's `@` error-suppression operator, and JS `|| ''` fallbacks or silent no-ops are **FORBIDDEN**. Operations MUST succeed deterministically or fail explicitly.
-- **Pre-Task Alignment:** Agents and engineers MUST load and align with this standard before any design, refactor, or implementation.
+- **Pre-Task Alignment:** Agents and engineers MUST load and align with this standard and the companion `ux-ui-bootstrap5-architect` frontend standard before any design, refactor, or implementation.
 - **Runtime Verification & Log Audit:** Engineers MUST execute active self-verification across all routes (automated tests, CLI, `curl`, local HTTP) and inspect `writable/logs/*.log` for zero warnings or errors before declaring completion.
 - **Static Analysis & Style Gate:** CI and pre-commit hooks MUST enforce **PHPStan Level 8** with `phpstan-strict-rules` and complete `@throws` contracts on authored PHP source, **PHPCS (`PSR-12`)** on authored pure PHP files (including module code, custom config, helpers, filters, and tests, excluding unchanged CI4 starter files), a dedicated syntax/template-pattern check for mixed PHP/HTML files (`Views/`, `Pagers/`), and an automated pattern check rejecting forbidden fallback constructs and non-RFC keywords.
 
@@ -73,7 +73,17 @@ Only directories containing files SHALL be created, EXCEPT `Config/Routes.php` a
 - **MUST** validate all HTTP input (POST/PUT/PATCH bodies, JSON payloads via `getJSON()`, query parameters, route parameters, and expected headers) via the Validation service. Controllers MUST assert `$this->validator !== null` (throwing `RuntimeException` if null) and retrieve validated input ONLY via `$this->validator->getValidated()` with explicit type checks (`getPost()`, `getGet()`, and `getJSON()` without prior validation are **FORBIDDEN**). Route parameters MUST be validated explicitly (e.g., `$domainId <= 0` MUST fail with HTTP `400`).
 - **MUST** validate authenticated actor identity from `session()` strictly (`is_int($raw)` or `is_string($raw) && ctype_digit($raw)` with value `> 0`); Controllers MUST resolve the tenant/account key from that trusted identity or an authorized membership lookup, never from client input. Unauthenticated requests MUST fail deterministically with HTTP `401 Unauthorized` (or explicit redirect to the named login route for browser flows).
 - **Tenant Isolation:** Every tenant-owned read, write, update, delete, export, and download MUST constrain the query by the resolved tenant ID; authorization MUST be enforced in the persistence/service operation, not only in the Controller or View. Cross-tenant IDs MUST NOT disclose whether another tenant's record exists.
-- **View Payloads & SEO Metadata:** HTML actions MUST pass pre-formatted view payloads (`<= 5` lines of view logic) and all 7 SEO metadata keys to every HTML view: `pageTitle`, `metaDescription`, `metaKeywords`, `canonicalUrl`, `robotsTag` (`index, follow` for public pages; `noindex, follow` for private/authenticated pages), `metaImage`, and `schemaJson` (`array|null`). Data-rendering views MUST additionally receive `'data'`.
+- **View Payloads & SEO Metadata:** HTML actions MUST pass pre-formatted view payloads (`<= 5` lines of view logic) and all 9 SEO metadata keys to every HTML view:
+  - `brandName` (`string` — consistent site/brand identifier)
+  - `pageTitle` (`string` — primary topic first; target `50–60` characters when formatted as `[PageTitle] | [BrandName]`)
+  - `metaDescription` (`string` — natural, active-voice summary targeting `120–155` characters)
+  - `canonicalUrl` (`string|null` — absolute HTTPS self-referencing URL on public indexable pages, including `?page=N` paginated collections; `null` on `noindex` pages)
+  - `robotsTag` (`string` — `'index, follow'` for public indexable pages; `'noindex, follow'` for public non-indexable utility pages; `'noindex, nofollow'` for private/authenticated pages)
+  - `metaImage` (`string` — absolute HTTPS social preview image URL)
+  - `metaImageAlt` (`string` — descriptive alternative text for social preview cards)
+  - `ogLocale` (`string` — e.g., `'en_US'`)
+  - `schemaJson` (`array<string, mixed>|null` — JSON-LD payload matching visible on-page copy)
+  - Data-rendering views MUST additionally receive `'data'`. Emitting `metaKeywords` (`<meta name="keywords">`) is **FORBIDDEN**. Non-HTML download and API responses MUST emit `X-Robots-Tag: noindex, nofollow`.
 - **FORBIDDEN:** DB queries/Query Builder, `new` Model/DB instantiation, business logic, direct filesystem operations (`is_file()`, `unlink()`, `mkdir()`), inline HTML, `redirect()->back()`, and leaking raw `$e->getMessage()` in HTTP or flash responses.
 
 ### 3.2 Services (`Libraries/`)
@@ -101,7 +111,7 @@ Only directories containing files SHALL be created, EXCEPT `Config/Routes.php` a
 ### 3.5 Views (`Views/`)
 
 - **MUST** open with `<?php` and `declare(strict_types=1);` followed by a top-level multiline `@var` PHPDoc block typing `\CodeIgniter\View\View $this` and every variable supplied to the template.
-- **Layout & Structure:** Module page views MUST immediately follow the PHP header with `<?= $this->extend('layouts/default') ?>` and place page content in `section('content')`, up to five primary navigation links in `section('nav_items')`, additional links in `section('overflow_nav_items')`, and the single header CTA in `section('primary_action')`. Primary navigation fragments MUST be ID-free because the layout renders them for desktop and offcanvas navigation. Each page MUST provide semantic `<section>` and `<article>` landmarks; the shared layout MUST provide semantic `<header>`, `<nav>`, `<main>`, and `<footer>` landmarks. Views MUST define `styles` or `scripts` sections when they contribute page-specific assets. Reusable partials (`app/Views/partials/*`) and pager templates (`app/Views/Pagers/*`) MUST omit `$this->extend(...)`.
+- **Layout & Structure:** Module page views MUST immediately follow the PHP header with `<?= $this->extend('layouts/default') ?>` and place page content in `section('content')`, up to five primary navigation links in `section('nav_items')`, additional links in `section('overflow_nav_items')`, the single header CTA in `section('primary_action')`, and optional footer utility links in `section('footer_links')`. Primary navigation fragments MUST be ID-free because the layout renders them for desktop and offcanvas navigation. Each page MUST provide exactly one `<h1>` inside `<main>` alongside semantic `<section>` and `<article>` landmarks; header/offcanvas chrome MUST NOT emit heading tags (`<h1>`–`<h6>`) before `<main>`. The shared layout MUST provide semantic `<header>`, `<nav>`, `<main>`, and `<footer>` landmarks. Views MUST define `styles` or `scripts` sections when they contribute page-specific assets. Reusable partials (`app/Views/partials/*`) and pager templates (`app/Views/Pagers/*`) MUST omit `$this->extend(...)`.
 - **Complexity & Escaping:** Maximum conditional (`if`/`elseif`/`else`) nesting depth is `1` (exclusive of outer `foreach` data iteration); maximum consecutive raw PHP block is `5` lines; all dynamic scalar output MUST be escaped via `esc($v, 'html'|'attr'|'js')` and validated via `strict_view_helper` functions (blind casts and `old('field', '')` fallbacks are **FORBIDDEN**).
 - **FORBIDDEN:** DB calls, Service/Model instantiation, and raw unvalidated access to `session()`, `old()`, or `lang()`.
 
@@ -144,20 +154,20 @@ Only directories containing files SHALL be created, EXCEPT `Config/Routes.php` a
 
 ## Part 6: Request, Response & Protocol
 
-- **6.1 Routing:** `public bool $autoRoute = false;` MUST be set in `app/Config/Routing.php`. Closure route targets are **FORBIDDEN**; closure callbacks used only to group declarations are **REQUIRED** by the shown CI4 route-group API. Every route MUST be named (`'as' => ...`) and resolved via `url_to()` (hardcoded URIs **FORBIDDEN**).
+- **6.1 Routing & SEO URLs:** `public bool $autoRoute = false;` MUST be set in `app/Config/Routing.php`. Closure route targets are **FORBIDDEN**; closure callbacks used only to group declarations are **REQUIRED** by the shown CI4 route-group API. Every route MUST be named (`'as' => ...`) and resolved via `url_to()` (hardcoded URIs **FORBIDDEN**). Public indexable routes MUST use descriptive lowercase `kebab-case` slugs (`/[domain]/[slug]`); public sites MUST serve `/robots.txt` (referencing `/sitemap.xml`) and an XML sitemap of canonical indexable URLs. Public `noindex` utility pages MUST NOT be disallowed in `/robots.txt`.
 - **6.2 PRG (`POST`/`PUT`/`PATCH`/`DELETE`):** Controllers MUST NOT return `view()` from mutating requests and MUST follow: Validate -> assert `$this->validator !== null` -> `$this->validator->getValidated()` -> Entity -> Service -> flash -> `redirect()->to(url_to(...))`. On validation error or `\Throwable`, Controllers MUST log `'error'` (for exceptions) and `redirect()->to(url_to(...))` to an explicit named route (`redirect()->back()` is **FORBIDDEN**). Controllers MUST NOT leak `$e->getMessage()`.
-- **6.3 AJAX Envelope:** JSON endpoints MUST return `['status' => 'success'|'error'|'validation_error', 'message' => string, 'result' => mixed, 'errors' => array<string, string>, 'csrf_token' => csrf_hash()]` paired with deterministic HTTP status codes (`200`/`201` on `success`, `400`/`422` on `validation_error`, `401`/`403`/`404`/`429`/`500` on `error`).
-- **6.4 SSE:** Streaming endpoints MUST set `Content-Type: text/event-stream`, `Cache-Control: no-cache`, and `X-Accel-Buffering: no`; call `session_write_close()` before the stream loop; emit `csrf_hash()` in the initial packet; flush each packet with `if (ob_get_level() > 0) { ob_flush(); } flush();`; and terminate cleanly when `connection_aborted() !== 0`.
+- **6.3 AJAX Envelope:** JSON endpoints MUST return `['status' => 'success'|'error'|'validation_error', 'message' => string, 'result' => mixed, 'errors' => array<string, string>, 'csrf_token' => csrf_hash()]` paired with deterministic HTTP status codes (`200`/`201` on `success`, `400`/`422` on `validation_error`, `401`/`403`/`404`/`429`/`500` on `error`) and `X-Robots-Tag: noindex, nofollow`.
+- **6.4 SSE:** Streaming endpoints MUST set `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, and `X-Robots-Tag: noindex, nofollow`; call `session_write_close()` before the stream loop; emit `csrf_hash()` in the initial packet; flush each packet with `if (ob_get_level() > 0) { ob_flush(); } flush();`; and terminate cleanly when `connection_aborted() !== 0`.
 
 ---
 
 ## Part 7: Security Protocols
 
-- **7.1 CSRF:** Protection MUST be enabled and registered globally in `app/Config/Filters.php` (`$globals['before']` includes `csrf`). `app/Config/Security.php` MUST set `$redirect = false` so invalid tokens fail with an explicit error instead of CI4's production Referer-based redirect. Forms MUST use `form_open()` or `form_open_multipart()` (duplicate `csrf_field()` **FORBIDDEN**). All JSON responses MUST include `csrf_token`. Layout `<meta name="csrf-token">` and `<meta name="csrf-header">` tags are **REQUIRED**; client JavaScript MUST throw an `Error` if the CSRF `<meta>` element or token string is missing or invalid.
+- **7.1 CSRF:** Protection MUST be enabled and registered globally in `app/Config/Filters.php` (`$globals['before']` includes `csrf`). `app/Config/Security.php` MUST set `$redirect = false` so invalid tokens fail with an explicit error instead of CI4's production Referer-based redirect. Forms MUST use `form_open()` or `form_open_multipart()` (duplicate `csrf_field()` **FORBIDDEN**). All JSON responses MUST include `csrf_token`. Layout `<meta name="csrf-token">`, `<meta name="csrf-header">`, and `<meta name="csrf-field">` tags are **REQUIRED**; client JavaScript MUST throw an `Error` if any CSRF `<meta>` element or token string is missing or invalid.
 - **7.2 Validation:** Controllers MUST validate all input strictly, assert `$this->validator !== null`, and retrieve data exclusively via `$this->validator->getValidated()`.
 - **7.3 Environment Files & Secrets:** At the start of development, applications MUST create both local environment files from the committed CodeIgniter template using `cp env .env && cp env .env.example`; this MUST happen before adding application configuration. `.env` MUST be gitignored and contain developer-specific values only. `.env.example` MUST remain committed, complete, production-ready as a configuration template, and synchronized with every environment key read by the application, every supported environment-specific setting, and every added/removed configuration value. It MUST document required values and provide safe non-secret placeholders for deployment-specific values (for example database credentials, encryption keys, OAuth secrets, and production hostnames); it MUST NOT contain real credentials or imply that placeholder secrets are safe for deployment. Production deployment MUST replace every placeholder with a unique, secure value before launch. Applications MUST read required secrets ONLY via `strict_env('KEY')`, asserting `is_string($val) && $val !== ''` and throwing `RuntimeException` when unset (`env('KEY', 'default')` and hardcoded secrets are **FORBIDDEN**). `service('settings')` MUST NOT be used unless `codeigniter4/settings` is installed and its return value is verified via `instanceof`.
 - **7.4 Throttling:** Auth, payment, and heavy endpoints MUST apply `App\Filters\ThrottleFilter` (`throttle` alias in `app/Config/Filters.php`), e.g., `'filter' => 'throttle:5,60'`. Tenant-specific limits MUST include the trusted tenant/account ID in the throttle key; global IP limits MUST be explicitly documented. Filter arguments MUST be validated as positive digit strings (`ctype_digit` and `> 0`, throwing `InvalidArgumentException`). Throttled requests MUST deterministically return HTTP `429 Too Many Requests` (`ResponseInterface`) with a `Retry-After` header (JSON envelope for AJAX/`Accept: application/json`, explicit `429` error body for browser requests; `redirect()->back()` is **FORBIDDEN**).
-- **7.5 XSS & URL Safety:** Views MUST escape ALL dynamic scalar values, URLs, tokens, and dates via `esc($v, 'html'|'attr'|'js')`. Dynamic URLs rendered into `href` or `src` attributes MUST be validated for safe schemes (`http`, `https`, or relative `/`, rejecting `//`, `javascript:`, `data:`, and `vbscript:`) BEFORE `esc($url, 'attr')`. Exempt ONLY structural helpers: `form_open()`, `form_open_multipart()`, `form_close()`, `$this->include()`, `$this->renderSection()`, `csp_script_nonce()`, `csp_style_nonce()`, and `json_encode($schemaJson, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)` inside `<script type="application/ld+json">` (`JSON_HEX_TAG` prevents `</script>` breakout XSS).
+- **7.5 XSS & URL Safety:** Views MUST escape ALL dynamic scalar values, URLs, tokens, and dates via `esc($v, 'html'|'attr'|'js')`. Dynamic URLs rendered into `href` or `src` attributes MUST be validated for safe schemes (`http`, `https`, or relative `/`, rejecting `//`, `javascript:`, `data:`, and `vbscript:`) via `safe_url()` BEFORE `esc($url, 'attr')`. Exempt ONLY structural helpers: `form_open()`, `form_open_multipart()`, `form_close()`, `$this->include()`, `$this->renderSection()`, `csp_script_nonce()`, `csp_style_nonce()`, and `json_encode($schemaJson, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)` inside `<script type="application/ld+json">` (`JSON_HEX_TAG` prevents `</script>` breakout XSS).
 
 ---
 
@@ -166,7 +176,7 @@ Only directories containing files SHALL be created, EXCEPT `Config/Routes.php` a
 - **Prohibited:** `$_FILES`, `header()`, `file_get_contents()`, `readfile()`.
 - **8.1 Private Storage:** `WRITEPATH . 'uploads/[ModuleName]/[userId]/'` MUST hold durable user documents and MUST remain outside `FCPATH`; `WRITEPATH . 'tmp/'` MUST hold only request-scoped temporary files. The path's `userId` MUST come from the authenticated identity, never request input. For shared-tenant applications, storage MUST instead be scoped to the authorized tenant and, where user-private documents are needed, the authenticated user (for example `WRITEPATH . 'uploads/[ModuleName]/[tenantId]/[userId]/'`). Persistent binary data in session and user documents under `public/` are **FORBIDDEN**. Storage MUST use only native CI4/PHP local file handling; cloud services, external object stores, and storage adapters are **FORBIDDEN**. Services MUST move validated uploads with CI4's `UploadedFile::move()` into a generated, MIME-derived filename under the private directory and persist only the relative storage path, validated MIME type, and canonical extension in the record's DB `metadata` within a transaction. If persistence fails after the move, Services MUST roll back the transaction and explicitly `unlink()` the stored file; cleanup failure MUST be logged as `'critical'` and thrown as `RuntimeException`. Downloads MUST authorize the actor and tenant before resolving the stored relative path and MUST use CI4's `DownloadResponse` to stream the existing private file. Durable downloads MUST NOT be deleted after sending. Stored paths MUST be constrained to the resolved user's private storage root; paths from request input MUST NOT be used.
 - **8.2–8.4 Uploads:** Controllers MUST narrow `$this->request instanceof IncomingRequest`, retrieve single uploads via `$this->request->getFile('key')` and multiple uploads via `getFileMultiple('key')`, and validate (`uploaded`, `max_size`, `mime_in`, `ext_in`; plus `is_image`, `max_dims` exclusively on image-only endpoints). Services MUST assert `$file instanceof UploadedFile && $file->isValid() && ! $file->hasMoved()` (throwing `RuntimeException` with `$file->getErrorString()`, cleaning up prior files in multi-file loops), inspect bytes via `$file->getMimeType()` against an explicit allowlist (client extension or headers MUST NOT be trusted), generate `$file->getRandomName()` (`getClientName()` is **FORBIDDEN** for storage paths), and assert `$file->move($dir, $name) === true`.
-- **8.5 Downloads:** Controllers MUST delegate authorization and private-path resolution to the Service (`DocumentDownload` DTO), then return CI4's `DownloadResponse` for the durable private file. CI4 `DownloadResponse` sets MIME, `Content-Length`, `Content-Disposition`, and `Content-Transfer-Encoding: binary`, and emits file contents in 1 MiB chunks; it does not use HTTP `Transfer-Encoding: chunked`. Download endpoints MUST sit behind `auth` routes and enforce actor ownership/permissions and record status (`401` unauthenticated, `403` unauthorized, `404` missing record/asset) before streaming. Tests MUST verify the streamed bytes and MUST verify the durable file remains available after the response is sent.
+- **8.5 Downloads:** Controllers MUST delegate authorization and private-path resolution to the Service (`DocumentDownload` DTO), set `X-Robots-Tag: noindex, nofollow`, and return CI4's `DownloadResponse` for the durable private file. CI4 `DownloadResponse` sets MIME, `Content-Length`, `Content-Disposition`, and `Content-Transfer-Encoding: binary`, and emits file contents in 1 MiB chunks; it does not use HTTP `Transfer-Encoding: chunked`. Download endpoints MUST sit behind `auth` routes and enforce actor ownership/permissions and record status (`401` unauthenticated, `403` unauthorized, `404` missing record/asset) before streaming. Tests MUST verify the streamed bytes and MUST verify the durable file remains available after the response is sent.
 - **8.6 Upload Views:** Upload forms MUST use `form_open_multipart(url_to(...))` (raw `<form enctype=...>` **FORBIDDEN**) with Bootstrap 5.3 `.is-invalid`/`.invalid-feedback` bindings.
 
 ---
@@ -181,16 +191,16 @@ Only directories containing files SHALL be created, EXCEPT `Config/Routes.php` a
 
 ## Part 10: Frontend Blueprints & Bootstrap 5.3
 
-- **Framework:** Views MUST use native Bootstrap 5.3+ utilities and components (`.container`, `.container-fluid`, `.row`, `.col-*`, `.vstack`, `.hstack`, `.gap-*`, `.form-floating`, `.btn-primary`, `.btn-outline-secondary`, `.btn-outline-danger`/`.btn-danger`, `.hstack.gap-2`). The base layout MUST include the HTML skill's complete light/dark `--bs-*` theme-variable mapping and `--theme-*` aliases, plus `:focus-visible` rules, inside `<style <?= csp_style_nonce() ?>>`; these mandated theme tokens are the ONLY exception to the prohibition on hardcoded hex colors. Other custom component CSS, inline `style=""`, hardcoded hex colors, and third-party CSS frameworks are **FORBIDDEN**.
-- **Themes & Layouts:** Layouts MUST render `data-bs-theme="light|dark"` and provide a working, accessible theme toggle that persists the selected theme without silent exception handling. Page views MUST extend `layouts/default`; the layout MUST NOT couple to module routes (module navigation and the single primary header action MUST be injected via `renderSection('nav_items')`, `renderSection('overflow_nav_items')`, and `renderSection('primary_action')`). The header MUST use the sticky Bootstrap navbar, semantic primary `<nav>`, and offcanvas menu pattern in Appendix 10. Page content MUST preserve light/dark contrast and theme-aware surfaces.
-- **Interaction States:** Interactive buttons MUST support Bootstrap default, hover, active, disabled, and loading states; submit buttons MUST enter a disabled spinner/loading state while a marked form submits. Every icon-only button MUST have an accessible name and Bootstrap tooltip. Forms MUST implement default, `.focus-ring`, `.is-invalid`, warning, and `.is-valid` states using server-provided validation messages/state and the HTML skill's markup pattern.
-- **SEO & JSON-LD:** Layouts MUST render `pageTitle`, `metaDescription`, `metaKeywords`, `canonicalUrl`, `robotsTag`, `metaImage`, and `schemaJson`. `$schemaJson` MUST be serialized ONLY via `json_encode($schemaJson, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)` (manual JSON concatenation or `esc(..., 'js')` is **FORBIDDEN**).
+- **Framework:** Views MUST maintain full parity with `ux-ui-bootstrap5-architect` and use native Bootstrap 5.3+ utilities and components (`.container`, `.container-fluid`, `.row`, `.col-*`, `.vstack`, `.hstack`, `.gap-*`, `.form-floating`, `.btn-primary`, `.btn-outline-secondary`, `.btn-outline-danger`/`.btn-danger`, `.hstack.gap-2`). The base layout MUST include the HTML skill's complete light/dark `--bs-*` theme-variable mapping and `--theme-*` aliases, plus `:focus-visible` rules, inside `<style <?= csp_style_nonce() ?>>`; these mandated theme tokens are the ONLY exception to the prohibition on hardcoded hex colors. Other custom component CSS, inline `style=""`, hardcoded hex colors, and third-party CSS frameworks are **FORBIDDEN**.
+- **Themes, Surfaces & Layouts:** Layouts MUST render `data-bs-theme="light|dark"` on `<html>`, set `bg-body` on `<body>` (preserving `bg-body-tertiary` stepped card contrast in dark mode), and provide a working, accessible theme toggle that persists `ui-theme` in `localStorage` without silent exception handling. Page views MUST extend `layouts/default`; the layout MUST NOT couple to module routes (module navigation, the single primary header action, and optional footer links MUST be injected via `renderSection('nav_items')`, `renderSection('overflow_nav_items')`, `renderSection('primary_action')`, and `renderSection('footer_links')`). The header MUST use the sticky Bootstrap navbar, desktop `navbar-nav`, and offcanvas menu pattern in Appendix 9 (with `<span class="h5 offcanvas-title mb-0">` instead of `<h2>`). Page content MUST preserve light/dark contrast and theme-aware surfaces.
+- **Interaction States & Media:** Interactive buttons MUST support Bootstrap default, hover, active, disabled, and submit-bound loading states (`form[data-loading-form="true"]`); submit buttons MUST enter a disabled spinner/loading state while a marked form submits. Every icon-only button MUST have an accessible name and Bootstrap tooltip. Forms MUST implement default, `.focus-ring`, `.is-invalid`, warning, and `.is-valid` states using server-provided validation messages/state and the HTML skill's markup pattern. Every `<img>` MUST specify explicit `width`, `height`, and `alt` (`fetchpriority="high"` for LCP hero media; `loading="lazy"` for below-the-fold media).
+- **SEO, Brand, Natural Leads & JSON-LD:** Layouts MUST render `brandName`, `pageTitle` (`[PageTitle] | [BrandName]`, `50–60` chars target), `metaDescription` (`120–155` chars natural active-voice prose), `robotsTag`, conditional `canonicalUrl` (self-canonical on indexable pages including `?page=N`), `metaImage`, `metaImageAlt`, `ogLocale`, and `schemaJson`. Marketing hero `<h1>` copy MUST target `4–10` words (`2–6` words for workspace `<h1>`), paired with natural `.lead` subtext targeting `14–28` words (`1–2` sentences leading cleanly to the primary CTA). `$schemaJson` MUST reflect visible on-page content and MUST be serialized ONLY via `json_encode($schemaJson, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)` (manual JSON concatenation or `esc(..., 'js')` is **FORBIDDEN**).
 
 ---
 
 ## Part 11: Bootstrap 5.3 Pagination Template
 
-Applications MUST register `'bs_full' => 'App\Views\Pagers\bs_full'` in `app/Config/Pager.php`. File `app/Views/Pagers/bs_full.php` is **REQUIRED**:
+Applications MUST register `'bs_full' => 'App\Views\Pagers\bs_full'` in `app/Config/Pager.php`. File `app/Views/Pagers/bs_full.php` is **REQUIRED** (providing crawlable `<a href="...">` links for search discovery):
 
 ```php
 <?php
@@ -1886,7 +1896,6 @@ class DomainController extends BaseController
      *
      * @return string|ResponseInterface
      *
-     * @throws RouterException  When the canonical route name cannot be resolved.
      * @throws RuntimeException When session actor identity is malformed.
      */
     public function index(): string|ResponseInterface
@@ -1897,12 +1906,14 @@ class DomainController extends BaseController
         }
 
         return view('App\Modules\[ModuleName]\Views\record\index', [
+            'brandName'       => 'Domain Portal',
             'pageTitle'       => 'Domain Records',
-            'metaDescription' => 'Review active domain records.',
-            'metaKeywords'    => 'domain, record, index',
-            'canonicalUrl'    => url_to('domain.record.index'),
-            'robotsTag'       => 'noindex, follow',
+            'metaDescription' => 'Review and audit active domain records, document uploads, and status history.',
+            'canonicalUrl'    => null,
+            'robotsTag'       => 'noindex, nofollow',
             'metaImage'       => base_url('assets/images/og-default.jpg'),
+            'metaImageAlt'    => 'Domain Portal record overview interface',
+            'ogLocale'        => 'en_US',
             'schemaJson'      => null,
             'data'            => $this->domainService->getAllRecords($actorId),
         ]);
@@ -1912,18 +1923,18 @@ class DomainController extends BaseController
      * Displays the record creation form view.
      *
      * @return string|ResponseInterface
-     *
-     * @throws RouterException When the canonical route name cannot be resolved.
      */
     public function new(): string|ResponseInterface
     {
         return view('App\Modules\[ModuleName]\Views\record\new', [
+            'brandName'       => 'Domain Portal',
             'pageTitle'       => 'Create Domain Record',
-            'metaDescription' => 'Submit a new domain entry.',
-            'metaKeywords'    => 'domain, record, new',
-            'canonicalUrl'    => url_to('domain.record.new'),
-            'robotsTag'       => 'noindex, follow',
+            'metaDescription' => 'Submit a validated domain entry with amount tracking for your workspace.',
+            'canonicalUrl'    => null,
+            'robotsTag'       => 'noindex, nofollow',
             'metaImage'       => base_url('assets/images/og-default.jpg'),
+            'metaImageAlt'    => 'Domain Portal record creation form',
+            'ogLocale'        => 'en_US',
             'schemaJson'      => null,
         ]);
     }
@@ -2085,7 +2096,10 @@ class DomainController extends BaseController
                 throw new RuntimeException('Failed to initialize DownloadResponse.');
             }
 
-            return $download->setFileName($dto->downloadName);
+            $download->setFileName($dto->downloadName);
+            $download->setHeader('X-Robots-Tag', 'noindex, nofollow');
+
+            return $download;
         } catch (DomainNotFoundException $e) {
             log_message('error', 'DomainController::download not found: ' . $e->getMessage(), [
                 'domain_id' => $domainId,
@@ -2354,18 +2368,21 @@ use CodeIgniter\View\View;
 
 /**
  * @var View                      $this
+ * @var string                    $brandName
  * @var string                    $pageTitle
  * @var string                    $metaDescription
- * @var string                    $metaKeywords
  * @var string                    $robotsTag
- * @var string                    $canonicalUrl
+ * @var string|null               $canonicalUrl
  * @var string                    $metaImage
+ * @var string                    $metaImageAlt
+ * @var string                    $ogLocale
  * @var array<string, mixed>|null $schemaJson
  */
 $csrfTokenName = csrf_token();
 if (! is_string($csrfTokenName) || $csrfTokenName === '') {
     throw new \RuntimeException('CSRF token name is unavailable.');
 }
+$fullTitle = $pageTitle === $brandName ? $brandName : $pageTitle . ' | ' . $brandName;
 ?>
 <!DOCTYPE html>
 <html lang="en" data-bs-theme="light">
@@ -2374,20 +2391,26 @@ if (! is_string($csrfTokenName) || $csrfTokenName === '') {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="<?= esc(csrf_hash(), 'attr') ?>">
     <meta name="csrf-header" content="<?= esc(csrf_header(), 'attr') ?>">
-    <title><?= esc($pageTitle, 'html') ?></title>
+    <meta name="csrf-field" content="<?= esc($csrfTokenName, 'attr') ?>">
+    <title><?= esc($fullTitle, 'html') ?></title>
     <meta name="description" content="<?= esc($metaDescription, 'attr') ?>">
-    <meta name="keywords" content="<?= esc($metaKeywords, 'attr') ?>">
     <meta name="robots" content="<?= esc($robotsTag, 'attr') ?>">
-    <link rel="canonical" href="<?= esc(safe_url($canonicalUrl), 'attr') ?>">
+    <?php if ($canonicalUrl !== null) : ?>
+        <link rel="canonical" href="<?= esc(safe_url($canonicalUrl), 'attr') ?>">
+        <meta property="og:url" content="<?= esc(safe_url($canonicalUrl), 'attr') ?>">
+    <?php endif ?>
     <meta property="og:type" content="website">
-    <meta property="og:title" content="<?= esc($pageTitle, 'attr') ?>">
+    <meta property="og:site_name" content="<?= esc($brandName, 'attr') ?>">
+    <meta property="og:locale" content="<?= esc($ogLocale, 'attr') ?>">
+    <meta property="og:title" content="<?= esc($fullTitle, 'attr') ?>">
     <meta property="og:description" content="<?= esc($metaDescription, 'attr') ?>">
-    <meta property="og:url" content="<?= esc(safe_url($canonicalUrl), 'attr') ?>">
     <meta property="og:image" content="<?= esc(safe_url($metaImage), 'attr') ?>">
+    <meta property="og:image:alt" content="<?= esc($metaImageAlt, 'attr') ?>">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="<?= esc($pageTitle, 'attr') ?>">
+    <meta name="twitter:title" content="<?= esc($fullTitle, 'attr') ?>">
     <meta name="twitter:description" content="<?= esc($metaDescription, 'attr') ?>">
     <meta name="twitter:image" content="<?= esc(safe_url($metaImage), 'attr') ?>">
+    <meta name="twitter:image:alt" content="<?= esc($metaImageAlt, 'attr') ?>">
     <script <?= csp_script_nonce() ?>>
         const savedTheme = window.localStorage.getItem('ui-theme');
         if (savedTheme !== null && savedTheme !== 'light' && savedTheme !== 'dark') {
@@ -2475,10 +2498,11 @@ if (! is_string($csrfTokenName) || $csrfTokenName === '') {
     </style>
     <?= $this->renderSection('styles') ?>
 </head>
-<body class="bg-body-tertiary text-body min-vh-100 d-flex flex-column">
+<body class="bg-body text-body min-vh-100 d-flex flex-column">
     <header class="navbar navbar-expand-lg sticky-top bg-body border-bottom">
         <nav class="container" aria-label="Primary navigation">
-            <a class="navbar-brand fw-bold" href="<?= esc(safe_url(base_url('/')), 'attr') ?>">Application Portal</a>
+            <a class="navbar-brand fw-bold"
+               href="<?= esc(safe_url(base_url('/')), 'attr') ?>"><?= esc($brandName, 'html') ?></a>
             <ul class="navbar-nav me-auto gap-lg-2 d-none d-lg-flex">
                 <?= $this->renderSection('nav_items', true) ?>
             </ul>
@@ -2496,7 +2520,8 @@ if (! is_string($csrfTokenName) || $csrfTokenName === '') {
             <div class="offcanvas offcanvas-end" tabindex="-1" id="primaryOffcanvas"
                  aria-labelledby="primaryOffcanvasLabel">
                 <div class="offcanvas-header border-bottom">
-                    <h2 class="h5 offcanvas-title mb-0" id="primaryOffcanvasLabel">Application Portal</h2>
+                    <span class="h5 offcanvas-title mb-0"
+                          id="primaryOffcanvasLabel"><?= esc($brandName, 'html') ?></span>
                     <button type="button" class="btn-close" data-bs-dismiss="offcanvas"
                             data-bs-toggle="tooltip" data-bs-title="Close menu" aria-label="Close"></button>
                 </div>
@@ -2518,14 +2543,15 @@ if (! is_string($csrfTokenName) || $csrfTokenName === '') {
         </div>
     </main>
     <footer class="bg-body-secondary border-top py-4 mt-auto">
-        <div class="container text-center text-body-secondary small">
-            &copy; <?= esc(date('Y'), 'html') ?> Modular Architecture.
+        <div class="container d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2 small text-body-secondary">
+            <span>&copy; <?= esc(date('Y'), 'html') ?> <?= esc($brandName, 'html') ?></span>
+            <?= $this->renderSection('footer_links') ?>
         </div>
     </footer>
     <div class="toast-container position-fixed bottom-0 end-0 p-3" aria-live="polite" aria-atomic="true">
         <div id="feedbackToast" class="toast shadow-lg border" role="status">
             <div class="toast-header">
-                <strong class="me-auto text-body">Application Portal</strong>
+                <strong class="me-auto text-body"><?= esc($brandName, 'html') ?></strong>
                 <button type="button" class="btn-close" data-bs-dismiss="toast"
                         data-bs-toggle="tooltip" data-bs-title="Close notification" aria-label="Close"></button>
             </div>
@@ -2550,11 +2576,16 @@ if (! is_string($csrfTokenName) || $csrfTokenName === '') {
                 throw new Error('Cannot update CSRF token with an empty or non-string value.');
             }
             const meta = document.querySelector('meta[name="csrf-token"]');
-            if (!meta) {
-                throw new Error('Missing meta[name="csrf-token"] element.');
+            const fieldMeta = document.querySelector('meta[name="csrf-field"]');
+            if (!meta || !fieldMeta) {
+                throw new Error('Required CSRF meta elements are missing.');
+            }
+            const fieldName = fieldMeta.getAttribute('content');
+            if (typeof fieldName !== 'string' || fieldName.length === 0) {
+                throw new Error('CSRF field name meta content is empty or invalid.');
             }
             meta.setAttribute('content', token);
-            document.querySelectorAll('input[name="<?= esc($csrfTokenName, 'js') ?>"]').forEach(function (input) {
+            document.querySelectorAll('input[name="' + CSS.escape(fieldName) + '"]').forEach(function (input) {
                 input.value = token;
             });
         };
@@ -2673,12 +2704,14 @@ use CodeIgniter\View\View;
 
 /**
  * @var View                      $this
+ * @var string                    $brandName
  * @var string                    $pageTitle
  * @var string                    $metaDescription
- * @var string                    $metaKeywords
  * @var string                    $robotsTag
- * @var string                    $canonicalUrl
+ * @var string|null               $canonicalUrl
  * @var string                    $metaImage
+ * @var string                    $metaImageAlt
+ * @var string                    $ogLocale
  * @var array<string, mixed>|null $schemaJson
  * @var array<int, DomainEntity>  $data
  */
@@ -2699,7 +2732,7 @@ use CodeIgniter\View\View;
         <div class="d-flex justify-content-between align-items-center">
             <h1 class="fs-4 fw-semibold mb-0" id="recordsHeading">Domain Records</h1>
         </div>
-        <article class="card shadow-sm border" aria-labelledby="recordListHeading">
+        <article class="card bg-body-tertiary shadow-sm border" aria-labelledby="recordListHeading">
             <div class="card-body p-0">
                 <h2 class="visually-hidden" id="recordListHeading">Domain records list</h2>
                 <?php if ($data === []) : ?>
@@ -2762,12 +2795,14 @@ use CodeIgniter\View\View;
 
 /**
  * @var View                      $this
+ * @var string                    $brandName
  * @var string                    $pageTitle
  * @var string                    $metaDescription
- * @var string                    $metaKeywords
  * @var string                    $robotsTag
- * @var string                    $canonicalUrl
+ * @var string|null               $canonicalUrl
  * @var string                    $metaImage
+ * @var string                    $metaImageAlt
+ * @var string                    $ogLocale
  * @var array<string, mixed>|null $schemaJson
  */
 $domainIdError = strict_field_error('domain_id');
@@ -2788,7 +2823,7 @@ $valueWarning  = strict_flash_string('value_warning');
 <section aria-labelledby="newRecordHeading">
     <div class="row justify-content-center">
         <div class="col-12 col-md-8 col-lg-6">
-            <article class="card shadow-sm border">
+            <article class="card bg-body-tertiary shadow-sm border">
                 <div class="card-header bg-body py-3">
                     <h1 class="fs-4 fw-semibold card-title mb-0" id="newRecordHeading">Create Domain Record</h1>
                 </div>
@@ -2867,7 +2902,7 @@ $documentError     = strict_field_error('document');
 $documentWarning   = strict_flash_string('document_warning');
 ?>
 <section aria-labelledby="documentUploadHeading">
-    <article class="card shadow-sm border">
+    <article class="card bg-body-tertiary shadow-sm border">
         <div class="card-header bg-body py-3">
             <h2 class="h5 card-title mb-0" id="documentUploadHeading">Upload Document</h2>
         </div>
