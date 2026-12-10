@@ -39,4 +39,4 @@ ICT Support & Systems Engineering at **Kingsway Business Systems LTD** (2021–P
 ---
 
 #### Connect
-[Portfolio](https://afrikenkid.com/portfolio) · [AFRIKENKID](https://www.afrikenkid.com) · [LinkedIn](https://www.linkedin.com/in/nehemia-obati-b74886344) · [TikTok (@afrikenkid_dev)](https://www.tiktok.com/@afrikenkid_dev) · `nehemiaobati@gmail.com`
+[Portfolio](https://afrikenkid.com/portfolio) · [AFRIKENKID](https://www.afrikenkid.com) · [LinkedIn](https://www.linkedin.com/in/nehemiaobati) · [TikTok (@afrikenkid_dev)](https://www.tiktok.com/@afrikenkid_dev) · `nehemiaobati@gmail.com`
