@@ -15,7 +15,7 @@ Built and maintained via [`nehemiaobati/genaiwebapplication`](https://github.com
 #### Featured Repositories
 | Repository | Focus | Stack |
 | :--- | :--- | :--- |
-| [**genaiwebapplication**](https://github.com/nehemiaobati/genaiwebapplication) | Production GenAI SaaS, billing & portfolio platform ([afrikenkid.com](https://www.afrikenkid.com)) | CodeIgniter 4, PHP, Gemini, Paystack |
+| [**genaiwebapplication**](https://github.com/nehemiaobati/genaiwebapplication) | Production GenAI SaaS, billing & portfolio platform | CodeIgniter 4, PHP, Gemini, Paystack |
 | [**docker-blueprint**](https://github.com/nehemiaobati/docker-blueprint) | Standardized, portable Docker project templates | Docker, Makefile, Linux |
 | [**metatrader5-novnc**](https://github.com/nehemiaobati/metatrader5-novnc) | Containerized MetaTrader 5 workbench accessible via browser | Docker, Shell, noVNC |
 | [**OpenWebUI-Monitor**](https://github.com/nehemiaobati/OpenWebUI-Monitor) | Usage tracking and user quota enforcement dashboard for OpenWebUI | TypeScript, Vercel |
