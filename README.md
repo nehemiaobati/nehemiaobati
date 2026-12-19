@@ -1,4 +1,4 @@
-### Nehemia Obati (`afrikenkid`)
+### Nehemia Obati
 
 **Full-Stack Software Engineer & Cloud Infrastructure Specialist** · Nairobi, Kenya  
 Building modular PHP/Python web platforms, multi-model Generative AI workspaces, and high-availability enterprise systems.
