@@ -4,6 +4,13 @@
 
 > *"Conflating \[Simple and Easy\] is why we're drowning in complexity."* — **Rich Hickey** (*"Simple Made Easy"*, 2011)
 
+| Attribute | Simple (Standard) | Easy (Anti-Pattern) |
+| ----- | ----- | ----- |
+| **Root / Nature** | *Simplex* ("one fold/braid"); objective structure | *Adjacens* ("nearby/at hand"); subjective convenience |
+| **Focus** | Single deterministic responsibility; disentangled | Familiarity, proximity, copy-paste, global shortcuts |
+| **Cost** | Deliberate upfront design, strict contracts, refactoring | Zero initial friction; complected/braided dependencies |
+| **Outcome** | Long-term maintainability, deterministic debugging, linear scale | Rapid start, cascading failures, high defect debt |
+
 * **Easy (FORBIDDEN):** `$this->request->getPost()` or `session()` in Services/Models; inline `$db->table()` in Controllers/Views; `$var ?? 'default'` masking missing View data.
 * **Simple (REQUIRED):** Typed scalars, DTOs, and Entities passed into HTTP-agnostic Services; DB access strictly in constructor-injected Models; explicit View contracts failing on missing/malformed keys. Disentanglement MUST NOT be sacrificed for brevity or convenience.
 
